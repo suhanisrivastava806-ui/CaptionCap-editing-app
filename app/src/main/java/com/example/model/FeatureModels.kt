@@ -101,7 +101,8 @@ data class EditorPreset(
     val aspectRatioLabel: String = "9:16",
     val subtitleStyleIndex: Int? = null,
     val transitionName: String? = null,
-    val audioPresetName: String? = null
+    val audioPresetName: String? = null,
+    val vfxMode: String? = null
 )
 
 data class StudioFeature(

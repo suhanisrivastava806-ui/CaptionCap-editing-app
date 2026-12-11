@@ -45,6 +45,7 @@ enum class SubtitleBackgroundMode {
 enum class SubtitleAnimation(val label: String) {
     WORD_HIGHLIGHT_PILL("Word Badge"),
     WORD_HIGHLIGHT_COLOR("Word Color"),
+    UNDERLINE_SWEEP("Active Underline"),
     POP_SCALE("Word Pop"),
     KARAOKE_SWEEP("Karaoke"),
     TYPEWRITER("Typewriter"),
@@ -58,8 +59,9 @@ enum class SubtitleAlignment {
 }
 
 enum class SubtitleStyleCategory(val label: String) {
-    ALL("All 1,088"),
+    ALL("All 1,180+"),
     FEATURED_IMG("Featured"),
+    OP_TRENDING("OP Trending"),
     WORD_BADGE("Word Badge"),
     PILL_BOX("Pill Box"),
     SERIF("Editorial Serif"),
@@ -78,12 +80,14 @@ data class SubtitleStyle(
     val isItalic: Boolean = false,
     val isUppercase: Boolean = false,
     val textColor: Color,
+    val gradientEndColor: Color? = null,
     val highlightColor: Color,
     val highlightTextColor: Color,
     val backgroundColor: Color,
     val strokeColor: Color = Color.Black,
     val strokeWidth: Float = 0f,
     val shadowRadius: Float = 4f,
+    val has3dExtrude: Boolean = false,
     val cornerRadiusDp: Int = 12,
     val fontSizeSp: Int = 20,
     val backgroundMode: SubtitleBackgroundMode,

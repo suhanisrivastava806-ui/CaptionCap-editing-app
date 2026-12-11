@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,12 +18,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
@@ -44,12 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.EditorPreset
+import com.example.ui.components.CapCutTimelineScrubber
 import com.example.ui.components.VideoStagePreview
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioCrimson
@@ -85,9 +90,20 @@ fun VideoEditorScreen(
             "Natural" to EditorPreset(),
             "Teal & Orange" to EditorPreset(contrast = 1.15f, saturation = 1.25f, warmth = 0.25f, vignette = 0.2f),
             "Noir Matte" to EditorPreset(contrast = 1.22f, saturation = 0.1f, vignette = 0.45f),
-            "Cyber Neon" to EditorPreset(contrast = 1.2f, saturation = 1.45f, warmth = -0.35f, vignette = 0.25f),
-            "Golden Hour" to EditorPreset(brightness = 0.05f, saturation = 1.2f, warmth = 0.45f),
+            "Cyber Neon" to EditorPreset(contrast = 1.2f, saturation = 1.45f, warmth = -0.35f, vignette = 0.25f, vfxMode = "NEON"),
+            "Golden Hour" to EditorPreset(brightness = 0.05f, saturation = 1.2f, warmth = 0.45f, vfxMode = "LIGHT_LEAK"),
             "Nordic Cool" to EditorPreset(contrast = 1.08f, saturation = 0.85f, warmth = -0.4f)
+        )
+    }
+
+    val vfxOptions = remember {
+        listOf(
+            "None" to null,
+            "VHS Retro" to "VHS",
+            "Cyber Neon" to "NEON",
+            "Light Leak" to "LIGHT_LEAK",
+            "2.39 Cinema" to "LETTERBOX",
+            "Film Grain" to "GRAIN"
         )
     }
 
@@ -121,7 +137,16 @@ fun VideoEditorScreen(
                 modifier = Modifier.weight(1f).testTag("video_edit_captions_btn")
             ) {
                 Icon(Icons.Outlined.ClosedCaption, contentDescription = "Add Captions", modifier = Modifier.size(16.dp))
-                Text(" Auto Captions", fontSize = 12.sp)
+                Text(" Captions", fontSize = 12.sp)
+            }
+
+            Button(
+                onClick = { viewModel.exportTrimmedVideo(context) },
+                colors = ButtonDefaults.buttonColors(containerColor = StudioElectricBlue),
+                modifier = Modifier.testTag("video_edit_export_btn")
+            ) {
+                Icon(Icons.Outlined.Download, contentDescription = "Export MP4", modifier = Modifier.size(16.dp))
+                Text(" MP4", fontSize = 12.sp)
             }
 
             Surface(
@@ -153,7 +178,7 @@ fun VideoEditorScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.42f)
+                .weight(0.40f)
                 .padding(horizontal = 12.dp)
         ) {
             VideoStagePreview(
@@ -174,11 +199,23 @@ fun VideoEditorScreen(
             )
         }
 
+        CapCutTimelineScrubber(
+            currentPositionMs = uiState.currentPositionMs,
+            durationMs = uiState.videoDurationMs,
+            isPlaying = uiState.isPlaying,
+            cues = uiState.subtitleCues,
+            onTogglePlay = { viewModel.togglePlayPause() },
+            onSeekTo = { pos ->
+                viewModel.setPlaying(false)
+                viewModel.updatePlaybackPosition(pos)
+            }
+        )
+
         // Editor Controls
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.58f),
+                .weight(0.60f),
             shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
             color = StudioSurface
         ) {
@@ -186,10 +223,69 @@ fun VideoEditorScreen(
                 contentPadding = PaddingValues(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Aspect Ratio & Speed
+                // Real Filmstrip Timeline Strip
+                if (uiState.videoFilmstrip.isNotEmpty()) {
+                    item {
+                        Text("Video Filmstrip", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black),
+                            horizontalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            uiState.videoFilmstrip.forEach { frame ->
+                                Image(
+                                    bitmap = frame.asImageBitmap(),
+                                    contentDescription = "Timeline frame",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Live VFX Overlays
                 item {
-                    Text("Aspect Ratio & Framing", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
+                    Text("Live Video VFX (CapCut / VN)", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
                     Spacer(modifier = Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(vfxOptions) { (label, mode) ->
+                            val selected = uiState.videoPreset.vfxMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.updateVideoPreset { it.copy(vfxMode = mode) } },
+                                label = { Text(label, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioCrimson,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = StudioTileDark,
+                                    labelColor = StudioTextSecondary
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Aspect Ratio & Captions Toggle
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Canvas Ratio", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
+                        FilterChip(
+                            selected = showCaptionsOverlay,
+                            onClick = { showCaptionsOverlay = !showCaptionsOverlay },
+                            label = { Text(if (showCaptionsOverlay) "CC Visible" else "CC Hidden", fontSize = 11.sp) }
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("9:16", "16:9", "1:1", "4:5").forEach { ratio ->
                             val selected = uiState.videoPreset.aspectRatioLabel == ratio
@@ -227,12 +323,12 @@ fun VideoEditorScreen(
                 // Speed Ramp
                 item {
                     Text(
-                        text = "Playback Speed: ${String.format("%.2fx", uiState.playbackSpeed)}",
+                        text = "Speed Ramp: ${String.format("%.2fx", uiState.playbackSpeed)}",
                         style = MaterialTheme.typography.titleMedium,
                         color = StudioTextPrimary
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)) { spd ->
+                        items(listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)) { spd ->
                             val active = kotlin.math.abs(uiState.playbackSpeed - spd) < 0.05f
                             FilterChip(
                                 selected = active,

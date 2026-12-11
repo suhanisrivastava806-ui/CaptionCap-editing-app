@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ClosedCaption
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PhotoFilter
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,7 +36,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -54,12 +53,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AiToolMode
 import com.example.ui.theme.BangersFamily
@@ -84,6 +85,7 @@ fun AiCreatorStudioScreen(
     onOpenImageEdit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val activeMode = uiState.activeAiMode
     var promptInput by remember(activeMode) { mutableStateOf("") }
     var targetLanguage by remember { mutableStateOf("Spanish") }
@@ -99,10 +101,9 @@ fun AiCreatorStudioScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Mode Switcher Pills for all IMG 1 AI Tools
         item {
             Text(
-                text = "AI Creator Studio",
+                text = "Creator & Link Studio",
                 style = MaterialTheme.typography.headlineMedium,
                 color = StudioTextPrimary
             )
@@ -125,7 +126,6 @@ fun AiCreatorStudioScreen(
             }
         }
 
-        // Active Tool Description Card
         item {
             Surface(
                 color = StudioSurfaceElevated,
@@ -159,6 +159,14 @@ fun AiCreatorStudioScreen(
 
                     if (activeMode == AiToolMode.AI_GIF) {
                         GifPreviewWidget(uiState, viewModel)
+                        Button(
+                            onClick = { viewModel.exportGifToGallery(context) },
+                            colors = ButtonDefaults.buttonColors(containerColor = StudioElectricBlue),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(" Export Animated .GIF to Gallery")
+                        }
                     }
 
                     if (activeMode != AiToolMode.CAPTION_TRANSLATION) {
@@ -184,12 +192,12 @@ fun AiCreatorStudioScreen(
                             val effectiveInput = promptInput.ifBlank {
                                 when (activeMode) {
                                     AiToolMode.TIKTOK_LINK -> "Viral 15-second editing tutorial hook about auto subtitles"
-                                    AiToolMode.YOUTUBE_LINK -> "YouTube Shorts breakdown on creator lighting and color grading"
+                                    AiToolMode.YOUTUBE_LINK -> "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
                                     AiToolMode.ALIGN_SCRIPT -> "It's written here, whatever I'm saying. Pick from over one thousand viral styles."
                                     else -> "Modern vertical creator reel with punchy pacing and auto captions"
                                 }
                             }
-                            viewModel.runAiStudioWorkflow(activeMode, effectiveInput, targetLanguage)
+                            viewModel.runCreatorWorkflow(activeMode, effectiveInput, targetLanguage)
                         },
                         enabled = uiState.aiTaskState !is AiTaskState.Loading,
                         colors = ButtonDefaults.buttonColors(containerColor = StudioCrimson),
@@ -199,8 +207,13 @@ fun AiCreatorStudioScreen(
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(
-                            text = if (activeMode == AiToolMode.CAPTION_TRANSLATION) " Translate Active Subtitles"
-                            else " Generate with Gemini",
+                            text = when (activeMode) {
+                                AiToolMode.YOUTUBE_LINK -> " Fetch YouTube Info & Captions"
+                                AiToolMode.TIKTOK_LINK -> " Fetch TikTok Hook & Captions"
+                                AiToolMode.CAPTION_TRANSLATION -> " Translate Active Subtitles"
+                                AiToolMode.ALIGN_SCRIPT -> " Align Script Timestamps"
+                                else -> " Generate Studio Output"
+                            },
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -208,7 +221,7 @@ fun AiCreatorStudioScreen(
             }
         }
 
-        // Loading / Error / Success Status
+        // Status Feedback
         item {
             when (val task = uiState.aiTaskState) {
                 is AiTaskState.Loading -> {
@@ -263,7 +276,7 @@ fun AiCreatorStudioScreen(
             }
         }
 
-        // Generated AI Image Preview
+        // Studio Cover Artwork Preview
         if (activeMode == AiToolMode.AI_IMAGE && uiState.aiImageBitmap != null) {
             item {
                 Surface(
@@ -274,7 +287,7 @@ fun AiCreatorStudioScreen(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Image(
                             bitmap = uiState.aiImageBitmap.asImageBitmap(),
-                            contentDescription = "Generated AI Artwork",
+                            contentDescription = "Generated Studio Artwork",
                             contentScale = ContentScale.FillWidth,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -293,7 +306,7 @@ fun AiCreatorStudioScreen(
             }
         }
 
-        // Generated AI Scene Plan & One-Tap Push to Captions Studio
+        // Fetched YouTube / TikTok / Scene Plan Output
         uiState.aiPlanResult?.let { plan ->
             item {
                 Surface(
@@ -302,21 +315,35 @@ fun AiCreatorStudioScreen(
                     border = BorderStroke(1.dp, StudioElectricBlue.copy(alpha = 0.45f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!plan.sourceThumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = plan.sourceThumbnailUrl,
+                                contentDescription = "Video Thumbnail",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(180.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                        }
                         Text(plan.title, style = MaterialTheme.typography.titleLarge, color = StudioTextPrimary)
+                        if (!plan.sourceAuthor.isNullOrBlank()) {
+                            Text("Creator: ${plan.sourceAuthor}", fontSize = 12.sp, color = StudioElectricBlue)
+                        }
                         if (plan.hookSummary.isNotBlank()) {
                             Text(plan.hookSummary, style = MaterialTheme.typography.bodyMedium, color = StudioTextSecondary)
                         }
                         if (plan.cues.isNotEmpty()) {
                             Button(
                                 onClick = {
-                                    viewModel.applyAiPlanCaptionsToStudio()
+                                    viewModel.applyPlanCaptionsToStudio()
                                     onOpenCaptions()
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = StudioPurple),
                                 modifier = Modifier.fillMaxWidth().testTag("ai_push_captions_btn")
                             ) {
                                 Icon(Icons.Outlined.ClosedCaption, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(" Send ${plan.cues.size} Captions to Subtitle Studio")
+                                Text(" Load ${plan.cues.size} Captions into Subtitle Studio")
                             }
                         }
                     }

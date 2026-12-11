@@ -221,7 +221,15 @@ object FeatureCatalog {
                                     aspectRatioLabel = ratio,
                                     subtitleStyleIndex = if (seed.destination == StudioDestination.CAPTIONS) styleIdx else null,
                                     transitionName = if (seed.category == FeatureCategory.TRANSITIONS) name else null,
-                                    audioPresetName = if (seed.category == FeatureCategory.AUDIO) name else null
+                                    audioPresetName = if (seed.category == FeatureCategory.AUDIO) name else null,
+                                    vfxMode = if (seed.category == FeatureCategory.VFX) {
+                                        when {
+                                            prefix.contains("VHS") || prefix.contains("CRT") -> "VHS"
+                                            prefix.contains("Neon") || prefix.contains("Prism") || prefix.contains("Cyber") -> "NEON"
+                                            prefix.contains("Light") || prefix.contains("Flare") || prefix.contains("Halation") -> "LIGHT_LEAK"
+                                            else -> "GRAIN"
+                                        }
+                                    } else null
                                 ),
                                 isProBadge = counter % 9 == 0
                             )

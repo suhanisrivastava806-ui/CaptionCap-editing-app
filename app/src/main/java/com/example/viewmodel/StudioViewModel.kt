@@ -16,11 +16,12 @@ import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.ai.AiScenePlan
-import com.example.ai.CaptionCutAiRepository
-import com.example.data.FeatureCatalog
 import com.example.data.SubtitleStyleCatalog
+import com.example.media.AnalyzedVideoMedia
+import com.example.media.GifEncoder
+import com.example.media.LinkAndCaptionEngine
 import com.example.media.MediaAnalyzer
+import com.example.media.StudioProductionPlan
 import com.example.model.AiToolMode
 import com.example.model.EditorPreset
 import com.example.model.FeatureCategory
@@ -35,7 +36,6 @@ import com.example.model.SubtitleStyleCategory
 import com.example.model.SubtitleWord
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,8 +67,10 @@ enum class CaptionsToolbarTab {
 
 data class StudioUiState(
     val selectedVideoUri: Uri? = null,
+    val analyzedVideo: AnalyzedVideoMedia? = null,
+    val videoFilmstrip: List<Bitmap> = emptyList(),
     val videoDurationMs: Long = 9_800L,
-    val currentPositionMs: Long = 650L, // Starts right on "written" from IMG 3!
+    val currentPositionMs: Long = 650L,
     val isPlaying: Boolean = true,
     val trimStartRatio: Float = 0f,
     val trimEndRatio: Float = 1f,
@@ -76,9 +78,9 @@ data class StudioUiState(
     val videoPreset: EditorPreset = EditorPreset(),
     val activeVideoFeatureName: String? = null,
 
-    // Subtitles & 1000+ Styles
+    // Subtitles & 1,180+ Styles
     val subtitleCues: List<SubtitleCue> = SubtitleStyleCatalog.defaultDemoCues,
-    val selectedSubtitleStyle: SubtitleStyle = SubtitleStyleCatalog.featuredStyles[6], // Active Word Pill (IMG 3)
+    val selectedSubtitleStyle: SubtitleStyle = SubtitleStyleCatalog.featuredStyles[6],
     val styleSearchQuery: String = "",
     val selectedStyleCategory: SubtitleStyleCategory = SubtitleStyleCategory.ALL,
     val captionsToolbarTab: CaptionsToolbarTab = CaptionsToolbarTab.STYLES,
@@ -92,15 +94,15 @@ data class StudioUiState(
     val imageRotationDeg: Float = 0f,
     val imageFlipHorizontal: Boolean = false,
 
-    // AI Studio
-    val activeAiMode: AiToolMode = AiToolMode.AI_VIDEO_GENERATOR,
-    val aiPlanResult: AiScenePlan? = null,
+    // Creator & Link Studio
+    val activeAiMode: AiToolMode = AiToolMode.YOUTUBE_LINK,
+    val aiPlanResult: StudioProductionPlan? = null,
     val aiTaskState: AiTaskState = AiTaskState.Idle,
     val gifTopCaption: String = "WHEN THE EDIT HITS",
-    val gifBottomCaption: String = "1000+ SUBTITLE STYLES",
+    val gifBottomCaption: String = "1180+ SUBTITLE STYLES",
     val gifFps: Int = 18,
 
-    // 2000+ Features Browser
+    // 2,160+ Features Browser
     val featureSearchQuery: String = "",
     val selectedFeatureCategory: FeatureCategory? = null,
     val favoriteFeatureIds: Set<String> = emptySet(),
@@ -109,20 +111,19 @@ data class StudioUiState(
 
 class StudioViewModel : ViewModel() {
 
-    private val aiRepository = CaptionCutAiRepository()
+    private val engine = LinkAndCaptionEngine()
 
     private val _uiState = MutableStateFlow(StudioUiState())
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
     init {
-        // Drive smooth demo playback timer when no external MediaPlayer overrides it
         viewModelScope.launch {
             while (isActive) {
-                delay(50L)
+                delay(45L)
                 val s = _uiState.value
                 if (s.isPlaying && s.selectedVideoUri == null) {
                     val dur = s.videoDurationMs.coerceAtLeast(1000L)
-                    val step = (50f * s.playbackSpeed).toLong().coerceAtLeast(16L)
+                    val step = (45f * s.playbackSpeed).toLong().coerceAtLeast(16L)
                     val trimStartMs = (dur * s.trimStartRatio).toLong()
                     val trimEndMs = (dur * s.trimEndRatio).toLong().coerceAtLeast(trimStartMs + 500L)
                     var next = s.currentPositionMs + step
@@ -161,28 +162,20 @@ class StudioViewModel : ViewModel() {
                 selectedVideoUri = uri,
                 currentPositionMs = 0L,
                 isPlaying = true,
-                statusBanner = "Video loaded into studio"
+                statusBanner = "Video loaded — scanning filmstrip & audio..."
             )
         }
         viewModelScope.launch {
             val analyzed = MediaAnalyzer.inspectVideo(context, uri)
             _uiState.update {
                 it.copy(
+                    analyzedVideo = analyzed,
+                    videoFilmstrip = analyzed.filmstrip,
                     videoDurationMs = analyzed.durationMs,
-                    currentPositionMs = 0L
+                    currentPositionMs = 0L,
+                    statusBanner = "Detected ${analyzed.speechIntervals.size} speech segments!"
                 )
             }
-        }
-    }
-
-    fun clearSelectedVideo() {
-        _uiState.update {
-            it.copy(
-                selectedVideoUri = null,
-                videoDurationMs = 9_800L,
-                currentPositionMs = 650L,
-                subtitleCues = SubtitleStyleCatalog.defaultDemoCues
-            )
         }
     }
 
@@ -263,6 +256,30 @@ class StudioViewModel : ViewModel() {
         }
     }
 
+    fun addSubtitleCueAtPlayhead(text: String = "New synced caption") {
+        _uiState.update { state ->
+            val start = state.currentPositionMs.coerceAtMost((state.videoDurationMs - 1000L).coerceAtLeast(0L))
+            val end = (start + 2200L).coerceAtMost(state.videoDurationMs.coerceAtLeast(start + 1200L))
+            val split = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+            val step = (end - start).coerceAtLeast(400L) / split.size.coerceAtLeast(1)
+            val newCue = SubtitleCue(
+                id = "custom_${System.currentTimeMillis()}",
+                startMs = start,
+                endMs = end,
+                words = split.mapIndexed { i, w -> SubtitleWord(w, start + i * step, start + (i + 1) * step) }
+            )
+            val sorted = (state.subtitleCues + newCue).sortedBy { it.startMs }
+            state.copy(subtitleCues = sorted, statusBanner = "Added caption at ${start / 1000.0}s")
+        }
+    }
+
+    fun deleteSubtitleCue(cueId: String) {
+        _uiState.update { state ->
+            val remaining = state.subtitleCues.filterNot { it.id == cueId }
+            state.copy(subtitleCues = remaining)
+        }
+    }
+
     fun appendSpokenLineToSubtitles(spokenText: String) {
         val clean = spokenText.trim()
         if (clean.isEmpty()) return
@@ -291,32 +308,31 @@ class StudioViewModel : ViewModel() {
 
     fun generateAutoSubtitles(context: Context, hint: String, language: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Analyzing media & syncing word timings...")) }
+            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Analyzing audio waveforms & syncing captions...")) }
             try {
                 val uri = _uiState.value.selectedVideoUri
-                val media = uri?.let { MediaAnalyzer.inspectVideo(context, it) }
-                val cues = aiRepository.generateAutoSubtitles(media, hint, language)
+                val media = _uiState.value.analyzedVideo ?: uri?.let { MediaAnalyzer.inspectVideo(context, it) }
+                val cues = engine.generateAutoSubtitles(media, hint, language)
                 if (cues.isEmpty()) {
-                    _uiState.update { it.copy(aiTaskState = AiTaskState.Error("No subtitle segments returned. Try adding a topic hint.")) }
+                    _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Could not build subtitle cues.")) }
                     return@launch
                 }
                 val maxEnd = cues.maxOfOrNull { it.endMs } ?: _uiState.value.videoDurationMs
                 _uiState.update {
                     it.copy(
+                        analyzedVideo = media,
+                        videoFilmstrip = media?.filmstrip ?: it.videoFilmstrip,
                         subtitleCues = cues,
                         videoDurationMs = maxOf(it.videoDurationMs, maxEnd),
                         currentPositionMs = cues.first().startMs,
-                        aiTaskState = AiTaskState.Success("Generated ${cues.size} word-synced subtitle cues!")
+                        aiTaskState = AiTaskState.Success("Synced ${cues.size} word-by-word subtitle cues!")
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Auto subtitle generation timed out", e)
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Auto subtitle generation timed out. Please try again.")) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Auto subtitle generation failed", e)
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "Auto subtitle generation failed.")) }
+                _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "Subtitle sync failed.")) }
             }
         }
     }
@@ -325,15 +341,13 @@ class StudioViewModel : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Translating captions to $targetLanguage...")) }
             try {
-                val translated = aiRepository.translateSubtitles(_uiState.value.subtitleCues, targetLanguage)
+                val translated = engine.translateSubtitles(_uiState.value.subtitleCues, targetLanguage)
                 _uiState.update {
                     it.copy(
                         subtitleCues = translated,
                         aiTaskState = AiTaskState.Success("Translated ${translated.size} captions to $targetLanguage!")
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Translation timed out. Please try again.")) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -349,9 +363,9 @@ class StudioViewModel : ViewModel() {
             _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Aligning script word timestamps...")) }
             try {
                 val dur = _uiState.value.videoDurationMs.coerceAtLeast(8_000L)
-                val aligned = aiRepository.alignScriptToSubtitles(script, dur)
+                val aligned = engine.alignScriptToSubtitles(script, dur)
                 if (aligned.isEmpty()) {
-                    _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Could not align script segments.")) }
+                    _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Enter at least one sentence to align.")) }
                     return@launch
                 }
                 val endMs = aligned.maxOf { it.endMs }
@@ -363,18 +377,15 @@ class StudioViewModel : ViewModel() {
                         aiTaskState = AiTaskState.Success("Aligned ${aligned.size} script segments!")
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Script alignment timed out.")) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Script alignment failed", e)
                 _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "Script alignment failed.")) }
             }
         }
     }
 
-    // Video Editor actions
+    // Video Editor Actions
     fun updateVideoPreset(transform: (EditorPreset) -> EditorPreset) {
         _uiState.update { it.copy(videoPreset = transform(it.videoPreset)) }
     }
@@ -389,7 +400,28 @@ class StudioViewModel : ViewModel() {
     }
 
     fun setPlaybackSpeed(speed: Float) {
-        _uiState.update { it.copy(playbackSpeed = speed.coerceIn(0.25f, 3f)) }
+        _uiState.update { it.copy(playbackSpeed = speed.coerceIn(0.25f, 4f)) }
+    }
+
+    fun exportTrimmedVideo(context: Context) {
+        val uri = _uiState.value.selectedVideoUri
+        if (uri == null) {
+            _uiState.update { it.copy(statusBanner = "Import a video first to export MP4 (or export .SRT captions in Captions tab).") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(statusBanner = "Exporting trimmed MP4 to Movies/CaptionCut...") }
+            try {
+                val dur = _uiState.value.videoDurationMs.coerceAtLeast(1000L)
+                val startMs = (dur * _uiState.value.trimStartRatio).toLong()
+                val endMs = (dur * _uiState.value.trimEndRatio).toLong().coerceAtLeast(startMs + 500L)
+                val path = MediaAnalyzer.exportTrimmedVideoToGallery(context, uri, startMs, endMs)
+                _uiState.update { it.copy(statusBanner = "Saved MP4 video to $path!") }
+            } catch (e: Exception) {
+                Log.e(TAG, "Video export failed", e)
+                _uiState.update { it.copy(statusBanner = "Export error: ${e.localizedMessage}") }
+            }
+        }
     }
 
     // Image Editor actions
@@ -419,51 +451,35 @@ class StudioViewModel : ViewModel() {
         _uiState.update { it.copy(imageFlipHorizontal = !it.imageFlipHorizontal) }
     }
 
-    fun generateAiImage(prompt: String) {
-        if (prompt.isBlank()) return
+    fun generateCoverArtwork(prompt: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Generating 1K studio image (30-60s)...")) }
+            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Rendering studio cover artwork...")) }
             try {
-                val bmp = aiRepository.generateImage(prompt)
+                val bmp = engine.generateCoverBitmap(prompt)
                 _uiState.update {
                     it.copy(
                         aiImageBitmap = bmp,
-                        aiTaskState = AiTaskState.Success("AI Image generated!")
+                        aiTaskState = AiTaskState.Success("Studio artwork ready! Tap Open in Image Editor to customize.")
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Image generation timed out after 60 seconds.")) }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI image generation failed", e)
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "Image generation failed.")) }
+                _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "Artwork generation failed.")) }
             }
         }
     }
 
-    fun editCurrentImageWithAi(context: Context, instruction: String) {
-        if (instruction.isBlank()) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Remixing image with Gemini (30-60s)...")) }
-            try {
-                val sourceBmp = resolveCurrentImageBitmap(context)
-                    ?: throw IllegalStateException("Select or generate an image first.")
-                val edited = aiRepository.editImage(MediaAnalyzer.scaleBitmapForAi(sourceBmp, 1024), instruction)
-                _uiState.update {
-                    it.copy(
-                        aiImageBitmap = edited,
-                        aiTaskState = AiTaskState.Success("AI Image remix complete!")
-                    )
-                }
-            } catch (e: TimeoutCancellationException) {
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error("AI image edit timed out after 60 seconds.")) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "AI image edit failed", e)
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "AI image edit failed.")) }
-            }
+    fun applySmartImageEnhance(styleName: String) {
+        val nextPreset = when (styleName) {
+            "Auto HDR" -> EditorPreset(brightness = 0.04f, contrast = 1.24f, saturation = 1.28f, warmth = 0.08f)
+            "Neon Night" -> EditorPreset(contrast = 1.28f, saturation = 1.45f, warmth = -0.35f, vignette = 0.35f, vfxMode = "NEON")
+            "Golden Glow" -> EditorPreset(brightness = 0.06f, contrast = 1.1f, saturation = 1.2f, warmth = 0.45f, vfxMode = "LIGHT_LEAK")
+            else -> EditorPreset(contrast = 1.32f, saturation = 0.1f, vignette = 0.4f, vfxMode = "GRAIN")
+        }
+        _uiState.update {
+            it.copy(
+                imagePreset = nextPreset,
+                statusBanner = "Applied Smart Style: $styleName"
+            )
         }
     }
 
@@ -500,6 +516,32 @@ class StudioViewModel : ViewModel() {
         }
     }
 
+    fun exportGifToGallery(context: Context) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Encoding animated GIF89a...")) }
+            try {
+                val base = resolveCurrentImageBitmap(context)
+                    ?: throw IllegalStateException("Load an image or demo frame first.")
+                val s = _uiState.value
+                val path = GifEncoder.exportAnimatedGifToGallery(
+                    context = context,
+                    baseBitmap = base,
+                    topText = s.gifTopCaption,
+                    bottomText = s.gifBottomCaption,
+                    fps = s.gifFps
+                )
+                _uiState.update {
+                    it.copy(
+                        aiTaskState = AiTaskState.Success("Exported animated GIF to $path!"),
+                        statusBanner = "GIF saved to $path"
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(aiTaskState = AiTaskState.Error("GIF export failed: ${e.localizedMessage}")) }
+            }
+        }
+    }
+
     private suspend fun resolveCurrentImageBitmap(context: Context): Bitmap? = withContext(Dispatchers.IO) {
         _uiState.value.aiImageBitmap?.let { return@withContext it }
         _uiState.value.selectedImageUri?.let { uri ->
@@ -521,14 +563,14 @@ class StudioViewModel : ViewModel() {
         return result
     }
 
-    // AI Studio workflows (Video Gen, Explainer, Viral Duplicator, Scene Director, Links, Translation)
+    // Creator & Link Workflows (Zero Firebase!)
     fun setAiMode(mode: AiToolMode) {
         _uiState.update { it.copy(activeAiMode = mode, aiTaskState = AiTaskState.Idle) }
     }
 
-    fun runAiStudioWorkflow(mode: AiToolMode, userInput: String, targetLanguage: String = "English") {
+    fun runCreatorWorkflow(mode: AiToolMode, userInput: String, targetLanguage: String = "English") {
         if (mode == AiToolMode.AI_IMAGE) {
-            generateAiImage(userInput)
+            generateCoverArtwork(userInput)
             return
         }
         if (mode == AiToolMode.CAPTION_TRANSLATION) {
@@ -541,27 +583,30 @@ class StudioViewModel : ViewModel() {
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading("Building ${mode.title} blueprint with Gemini...")) }
+            val loadingMsg = when (mode) {
+                AiToolMode.YOUTUBE_LINK -> "Fetching YouTube metadata & timed captions..."
+                AiToolMode.TIKTOK_LINK -> "Fetching TikTok hook & metadata..."
+                else -> "Building ${mode.title} production blueprint..."
+            }
+            _uiState.update { it.copy(aiTaskState = AiTaskState.Loading(loadingMsg)) }
             try {
-                val plan = aiRepository.generateStudioPlan(mode, userInput, targetLanguage)
+                val plan = engine.generateStudioPlan(mode, userInput, targetLanguage)
                 _uiState.update {
                     it.copy(
                         aiPlanResult = plan,
-                        aiTaskState = AiTaskState.Success("${plan.title} ready with ${plan.scenes.size} scenes!")
+                        aiTaskState = AiTaskState.Success("${plan.title} ready (${plan.cues.size} synced cues)!")
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error("Request timed out. Please try again.")) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "AI studio workflow failed", e)
-                _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "AI workflow failed.")) }
+                Log.e(TAG, "Creator workflow failed", e)
+                _uiState.update { it.copy(aiTaskState = AiTaskState.Error(e.localizedMessage ?: "Workflow failed.")) }
             }
         }
     }
 
-    fun applyAiPlanCaptionsToStudio() {
+    fun applyPlanCaptionsToStudio() {
         val plan = _uiState.value.aiPlanResult ?: return
         if (plan.cues.isEmpty()) return
         val maxEnd = plan.cues.maxOf { it.endMs }
@@ -569,8 +614,8 @@ class StudioViewModel : ViewModel() {
             it.copy(
                 subtitleCues = plan.cues,
                 videoDurationMs = maxOf(it.videoDurationMs, maxEnd),
-                currentPositionMs = 0L,
-                statusBanner = "Loaded ${plan.cues.size} AI captions into Subtitle Studio!"
+                currentPositionMs = plan.cues.first().startMs,
+                statusBanner = "Loaded ${plan.cues.size} captions into Subtitle Studio!"
             )
         }
     }
@@ -585,7 +630,6 @@ class StudioViewModel : ViewModel() {
         }
     }
 
-    // 2000+ Feature Catalog search & application
     fun updateFeatureSearch(query: String) {
         _uiState.update { it.copy(featureSearchQuery = query) }
     }
@@ -628,7 +672,7 @@ class StudioViewModel : ViewModel() {
                     statusBanner = "Applied #${feature.number}: ${feature.name}"
                 )
                 StudioDestination.AI_STUDIO -> state.copy(
-                    activeAiMode = feature.aiToolMode ?: AiToolMode.AI_VIDEO_GENERATOR,
+                    activeAiMode = feature.aiToolMode ?: AiToolMode.YOUTUBE_LINK,
                     statusBanner = "Opened ${feature.name}"
                 )
                 else -> state

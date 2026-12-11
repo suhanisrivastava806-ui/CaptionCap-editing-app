@@ -2,6 +2,8 @@ package com.example
 
 import com.example.data.FeatureCatalog
 import com.example.data.SubtitleStyleCatalog
+import com.example.media.LinkAndCaptionEngine
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,10 +21,34 @@ class StudioCatalogTest {
 
     @Test
     fun subtitleCatalogHasOver1000StylesAndFeaturedStyles() {
-        assertEquals(8, SubtitleStyleCatalog.featuredStyles.size)
+        assertEquals(13, SubtitleStyleCatalog.featuredStyles.size)
         assertTrue(
             "Expected at least 1000 subtitle styles, got ${SubtitleStyleCatalog.allStyles.size}",
             SubtitleStyleCatalog.allStyles.size >= 1000
         )
+    }
+
+    @Test
+    fun alignScriptProducesWordTimedCuesWithoutFirebase() {
+        val engine = LinkAndCaptionEngine()
+        val cues = engine.alignScriptToSubtitles(
+            script = "It's written here whatever I'm saying on the timeline",
+            durationMs = 6000L
+        )
+        assertTrue(cues.isNotEmpty())
+        assertTrue(cues.all { it.words.isNotEmpty() })
+        assertTrue(cues.last().endMs <= 6000L)
+    }
+
+    @Test
+    fun autoSubtitlesBuildsSyncedTimelineCues() = runBlocking {
+        val engine = LinkAndCaptionEngine()
+        val cues = engine.generateAutoSubtitles(
+            videoMedia = null,
+            topicOrScriptHint = "Watch this cool CapCut edit right now",
+            targetLanguage = "English"
+        )
+        assertTrue(cues.isNotEmpty())
+        assertTrue(cues.all { it.words.isNotEmpty() })
     }
 }

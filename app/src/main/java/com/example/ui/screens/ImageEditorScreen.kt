@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,10 +29,10 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.RotateRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -39,12 +40,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,12 +65,10 @@ import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioCrimson
 import com.example.ui.theme.StudioElectricBlue
 import com.example.ui.theme.StudioSurface
-import com.example.ui.theme.StudioSurfaceElevated
 import com.example.ui.theme.StudioTextPrimary
 import com.example.ui.theme.StudioTextSecondary
 import com.example.ui.theme.StudioTileBorder
 import com.example.ui.theme.StudioTileDark
-import com.example.viewmodel.AiTaskState
 import com.example.viewmodel.StudioUiState
 import com.example.viewmodel.StudioViewModel
 
@@ -84,8 +79,6 @@ fun ImageEditorScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showAiRemixDialog by remember { mutableStateOf(false) }
-    var aiEditInstruction by remember { mutableStateOf("") }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -99,13 +92,17 @@ fun ImageEditorScreen(
         ColorMatrix(StudioViewModel.buildComposeColorMatrixValues(uiState.imagePreset))
     }
 
+    val smartStyles = remember {
+        listOf("Auto HDR", "Neon Night", "Golden Glow", "B&W Noir")
+    }
+
     val photoFilters = remember {
         listOf(
             "Original" to EditorPreset(),
             "Studio Vivid" to EditorPreset(contrast = 1.18f, saturation = 1.32f),
             "Editorial B&W" to EditorPreset(contrast = 1.3f, saturation = 0f, vignette = 0.3f),
             "Warm Film" to EditorPreset(brightness = 0.04f, warmth = 0.38f, saturation = 1.15f),
-            "Cyber Dusk" to EditorPreset(contrast = 1.2f, saturation = 1.35f, warmth = -0.35f),
+            "Cyber Dusk" to EditorPreset(contrast = 1.2f, saturation = 1.35f, warmth = -0.35f, vfxMode = "NEON"),
             "Soft Pastel" to EditorPreset(brightness = 0.08f, contrast = 0.9f, saturation = 0.8f)
         )
     }
@@ -128,19 +125,19 @@ fun ImageEditorScreen(
                     imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = StudioTileDark),
-                modifier = Modifier.testTag("image_edit_pick_btn")
+                modifier = Modifier.weight(1f).testTag("image_edit_pick_btn")
             ) {
                 Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Pick Photo", modifier = Modifier.size(16.dp))
-                Text(" Photo", fontSize = 12.sp)
+                Text(" Pick Photo", fontSize = 12.sp)
             }
 
             Button(
-                onClick = { showAiRemixDialog = true },
+                onClick = { viewModel.applySmartImageEnhance("Auto HDR") },
                 colors = ButtonDefaults.buttonColors(containerColor = StudioElectricBlue),
-                modifier = Modifier.weight(1f).testTag("image_edit_ai_remix_btn")
+                modifier = Modifier.weight(1f).testTag("image_edit_auto_enhance_btn")
             ) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = "AI Image Edit", modifier = Modifier.size(16.dp))
-                Text(" AI Remix", fontSize = 12.sp)
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = "Auto Enhance", modifier = Modifier.size(16.dp))
+                Text(" Auto Fix", fontSize = 12.sp)
             }
 
             Button(
@@ -151,30 +148,6 @@ fun ImageEditorScreen(
                 Icon(Icons.Outlined.Download, contentDescription = "Save Photo", modifier = Modifier.size(16.dp))
                 Text(" Save", fontSize = 12.sp)
             }
-        }
-
-        if (uiState.aiTaskState is AiTaskState.Loading) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(StudioElectricBlue.copy(alpha = 0.2f))
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(uiState.aiTaskState.label, fontSize = 12.sp, color = StudioTextPrimary)
-            }
-        } else if (uiState.aiTaskState is AiTaskState.Error) {
-            Text(
-                text = uiState.aiTaskState.message,
-                fontSize = 12.sp,
-                color = Color(0xFFFFB4C6),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(StudioCrimson.copy(alpha = 0.2f))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-            )
         }
 
         // Photo Canvas
@@ -236,6 +209,20 @@ fun ImageEditorScreen(
                 )
             }
 
+            if (uiState.imagePreset.vfxMode == "NEON") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .border(2.5.dp, Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFFEC4899))), RoundedCornerShape(16.dp))
+                )
+            } else if (uiState.imagePreset.vfxMode == "LIGHT_LEAK") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(Color(0x55FF6B35), Color.Transparent)))
+                )
+            }
+
             if (uiState.imageOverlayText.isNotBlank()) {
                 Text(
                     text = uiState.imageOverlayText,
@@ -281,6 +268,24 @@ fun ImageEditorScreen(
                         ) {
                             Icon(Icons.Outlined.Flip, contentDescription = "Flip", modifier = Modifier.size(16.dp))
                             Text(" Flip H", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                item {
+                    Text("Smart One-Tap Styles", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(smartStyles) { styleName ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { viewModel.applySmartImageEnhance(styleName) },
+                                label = { Text(styleName, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = StudioTileDark,
+                                    labelColor = StudioTextPrimary
+                                )
+                            )
                         }
                     }
                 }
@@ -347,42 +352,5 @@ fun ImageEditorScreen(
                 }
             }
         }
-    }
-
-    if (showAiRemixDialog) {
-        AlertDialog(
-            onDismissRequest = { showAiRemixDialog = false },
-            containerColor = StudioSurfaceElevated,
-            title = { Text("AI Image Remix (Nano Banana)", color = StudioTextPrimary) },
-            text = {
-                OutlinedTextField(
-                    value = aiEditInstruction,
-                    onValueChange = { aiEditInstruction = it },
-                    placeholder = { Text("e.g., Turn lighting into cyberpunk neon purple & rain...") },
-                    minLines = 3,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = StudioTextPrimary,
-                        unfocusedTextColor = StudioTextPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showAiRemixDialog = false
-                        viewModel.editCurrentImageWithAi(context, aiEditInstruction)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = StudioElectricBlue)
-                ) {
-                    Text("Apply AI Edit")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAiRemixDialog = false }) {
-                    Text("Cancel", color = StudioTextSecondary)
-                }
-            }
-        )
     }
 }

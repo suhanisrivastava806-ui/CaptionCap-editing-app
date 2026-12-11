@@ -69,7 +69,6 @@ import com.example.model.HomeHeroTool
 import com.example.model.StudioDestination
 import com.example.model.StudioFeature
 import com.example.ui.components.SubtitleStylePreviewCard
-import com.example.ui.components.SubtitleStylePreviewCard
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioCrimson
 import com.example.ui.theme.StudioElectricBlue

@@ -37,9 +37,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.filled.FormatAlignCenter
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
@@ -60,7 +60,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -88,6 +87,7 @@ import com.example.model.SubtitleAnimation
 import com.example.model.SubtitleBackgroundMode
 import com.example.model.SubtitleFontKey
 import com.example.model.SubtitleStyleCategory
+import com.example.ui.components.CapCutTimelineScrubber
 import com.example.ui.components.SubtitleStylePreviewCard
 import com.example.ui.components.VideoStagePreview
 import com.example.ui.theme.StudioBackground
@@ -159,7 +159,7 @@ fun CaptionsStudioScreen(
         try {
             speechLauncher.launch(intent)
         } catch (_: Exception) {
-            micNotice = "Speech recognition service is unavailable on this device. Use Auto AI captions instead!"
+            micNotice = "Speech recognition service is unavailable on this device. Use Auto Subtitles instead!"
         }
     }
 
@@ -305,7 +305,7 @@ fun CaptionsStudioScreen(
             }
         }
 
-        // AI Task Feedback Banner
+        // Task Feedback Banner
         when (val aiState = uiState.aiTaskState) {
             is AiTaskState.Loading -> {
                 Row(
@@ -362,11 +362,11 @@ fun CaptionsStudioScreen(
             }
         }
 
-        // Video Stage + Live Word-Synced Subtitle Overlay (IMG 3)
+        // Video Stage + Proportional Live Word-Synced Subtitle Overlay (IMG 3)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.42f)
+                .weight(0.45f)
                 .padding(horizontal = 12.dp)
         ) {
             VideoStagePreview(
@@ -387,55 +387,28 @@ fun CaptionsStudioScreen(
             )
         }
 
-        // Playback Scrub Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = { viewModel.togglePlayPause() },
-                modifier = Modifier.size(36.dp).testTag("captions_play_pause_btn")
-            ) {
-                Icon(
-                    imageVector = if (uiState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                    tint = Color.White
-                )
+        // Precision CapCut Timeline Scrubber with Cue Markers
+        CapCutTimelineScrubber(
+            currentPositionMs = uiState.currentPositionMs,
+            durationMs = uiState.videoDurationMs,
+            isPlaying = uiState.isPlaying,
+            cues = uiState.subtitleCues,
+            onTogglePlay = { viewModel.togglePlayPause() },
+            onSeekTo = { pos ->
+                viewModel.setPlaying(false)
+                viewModel.updatePlaybackPosition(pos)
             }
-            val dur = uiState.videoDurationMs.coerceAtLeast(1000L)
-            Slider(
-                value = (uiState.currentPositionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
-                onValueChange = { ratio ->
-                    viewModel.setPlaying(false)
-                    viewModel.updatePlaybackPosition((ratio * dur).toLong())
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = StudioCrimson,
-                    inactiveTrackColor = StudioTileBorder
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "${formatShortTime(uiState.currentPositionMs)} / ${formatShortTime(dur)}",
-                fontSize = 11.sp,
-                color = StudioTextSecondary,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-        }
+        )
 
-        // IMG 2 Bottom Sheet: Drag Handle + 7-Icon Toolbar + 2-Column 1,088+ Styles Grid
+        // IMG 2 Bottom Sheet: Drag Handle + 7-Icon Toolbar + 1,183+ Styles Grid
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.58f),
+                .weight(0.55f),
             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
             color = StudioSurface
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Drag Handle matching IMG 2
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -451,17 +424,14 @@ fun CaptionsStudioScreen(
                     )
                 }
 
-                // Exact 7-Icon Toolbar matching IMG 2
                 CaptionsToolbarRow(
                     activeTab = uiState.captionsToolbarTab,
                     onSelectTab = { viewModel.setCaptionsToolbarTab(it) }
                 )
 
-                // Tab Content
                 when (uiState.captionsToolbarTab) {
                     CaptionsToolbarTab.STYLES -> {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            // Search + Category chips
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -474,7 +444,7 @@ fun CaptionsStudioScreen(
                                     onValueChange = { viewModel.updateStyleSearchQuery(it) },
                                     placeholder = {
                                         Text(
-                                            "Search 1,088+ subtitle styles...",
+                                            "Search 1,180+ subtitle styles...",
                                             fontSize = 12.sp,
                                             color = StudioTextSecondary
                                         )
@@ -557,11 +527,25 @@ fun CaptionsStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             item {
-                                Text(
-                                    text = "Edit Subtitle Cues (${uiState.subtitleCues.size})",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = StudioTextPrimary
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Edit Subtitle Cues (${uiState.subtitleCues.size})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = StudioTextPrimary
+                                    )
+                                    Button(
+                                        onClick = { viewModel.addSubtitleCueAtPlayhead() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = StudioCrimson),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(" Add at Playhead", fontSize = 11.sp)
+                                    }
+                                }
                             }
                             items(uiState.subtitleCues, key = { it.id }) { cue ->
                                 var draft by remember(cue.id, cue.fullText) { mutableStateOf(cue.fullText) }
@@ -571,11 +555,32 @@ fun CaptionsStudioScreen(
                                     border = BorderStroke(1.dp, StudioTileBorder)
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(
-                                            text = "${formatShortTime(cue.startMs)} → ${formatShortTime(cue.endMs)}",
-                                            fontSize = 11.sp,
-                                            color = StudioElectricBlue
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${formatShortTime(cue.startMs)} → ${formatShortTime(cue.endMs)}",
+                                                fontSize = 11.sp,
+                                                color = StudioElectricBlue,
+                                                modifier = Modifier.clickable {
+                                                    viewModel.setPlaying(false)
+                                                    viewModel.updatePlaybackPosition(cue.startMs + 50L)
+                                                }
+                                            )
+                                            IconButton(
+                                                onClick = { viewModel.deleteSubtitleCue(cue.id) },
+                                                modifier = Modifier.size(26.dp)
+                                            ) {
+                                                Icon(
+                                                    Icons.Outlined.DeleteOutline,
+                                                    contentDescription = "Delete cue",
+                                                    tint = StudioTextSecondary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -757,7 +762,7 @@ fun CaptionsStudioScreen(
                             Slider(
                                 value = uiState.selectedSubtitleStyle.fontSizeSp.toFloat(),
                                 onValueChange = { v -> viewModel.updateCustomStyle { it.copy(fontSizeSp = v.toInt()) } },
-                                valueRange = 14f..34f
+                                valueRange = 14f..32f
                             )
                             Text("Corner Radius: ${uiState.selectedSubtitleStyle.cornerRadiusDp}dp", color = StudioTextPrimary)
                             Slider(
@@ -839,9 +844,9 @@ fun CaptionsStudioScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = if (uiState.selectedVideoUri != null) {
-                            "Gemini will analyze your selected video & generate word-synced subtitles."
+                            "Scans your video's real audio speech pauses and syncs timed captions. Paste optional spoken script below for exact word alignment:"
                         } else {
-                            "Optional topic/script hint (or pick a video first for audio/visual sync):"
+                            "Paste your voiceover script or topic below to generate timed word-by-word captions:"
                         },
                         fontSize = 13.sp,
                         color = StudioTextSecondary
@@ -849,8 +854,8 @@ fun CaptionsStudioScreen(
                     OutlinedTextField(
                         value = hintText,
                         onValueChange = { hintText = it },
-                        placeholder = { Text("e.g., 5 editing secrets creators use daily...") },
-                        minLines = 2,
+                        placeholder = { Text("Paste script or leave blank for auto speech-beat cues...") },
+                        minLines = 3,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = StudioTextPrimary,
                             unfocusedTextColor = StudioTextPrimary
@@ -878,7 +883,7 @@ fun CaptionsStudioScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StudioCrimson)
                 ) {
-                    Text("Generate")
+                    Text("Sync Subtitles")
                 }
             },
             dismissButton = {
@@ -897,7 +902,7 @@ fun CaptionsStudioScreen(
             title = { Text("Translate Active Captions", color = StudioTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Select a language for dual-track AI translation:", fontSize = 13.sp, color = StudioTextSecondary)
+                    Text("Select a language for dual-track translation:", fontSize = 13.sp, color = StudioTextSecondary)
                     languages.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             pair.forEach { lang ->
@@ -937,7 +942,6 @@ private fun CaptionsToolbarRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. Edit Pencil
         ToolbarIconSlot(
             selected = activeTab == CaptionsToolbarTab.EDIT_TEXT,
             onClick = { onSelectTab(CaptionsToolbarTab.EDIT_TEXT) },
@@ -946,7 +950,6 @@ private fun CaptionsToolbarRow(
             Icon(Icons.Outlined.Edit, contentDescription = "Edit Text", tint = tint, modifier = Modifier.size(20.dp))
         }
 
-        // 2. Templates / Styles (active white rounded box in IMG 2)
         ToolbarIconSlot(
             selected = activeTab == CaptionsToolbarTab.STYLES,
             onClick = { onSelectTab(CaptionsToolbarTab.STYLES) },
@@ -955,7 +958,6 @@ private fun CaptionsToolbarRow(
             Icon(Icons.Outlined.Layers, contentDescription = "Styles", tint = tint, modifier = Modifier.size(20.dp))
         }
 
-        // 3. Aa Font
         ToolbarIconSlot(
             selected = activeTab == CaptionsToolbarTab.FONTS,
             onClick = { onSelectTab(CaptionsToolbarTab.FONTS) },
@@ -964,7 +966,6 @@ private fun CaptionsToolbarRow(
             Text("Aa", color = tint, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
 
-        // 4. Rainbow Color Wheel (exact IMG 2 aesthetic)
         ToolbarIconSlot(
             selected = activeTab == CaptionsToolbarTab.COLORS,
             onClick = { onSelectTab(CaptionsToolbarTab.COLORS) },
@@ -980,7 +981,6 @@ private fun CaptionsToolbarRow(
             }
         }
 
-        // 5. =A Alignment
         ToolbarIconSlot(
             selected = activeTab == CaptionsToolbarTab.ALIGN,
             onClick = { onSelectTab(CaptionsToolbarTab.ALIGN) },
@@ -989,7 +989,6 @@ private fun CaptionsToolbarRow(
             Text("≡A", color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
 
-        // 6. A+ Size
         ToolbarIconSlot(
             selected = activeTab == CaptionsToolbarTab.SIZE,
             onClick = { onSelectTab(CaptionsToolbarTab.SIZE) },
@@ -998,7 +997,6 @@ private fun CaptionsToolbarRow(
             Text("A+", color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
 
-        // 7. A* Effects & Animation
         ToolbarIconSlot(
             selected = activeTab == CaptionsToolbarTab.EFFECTS,
             onClick = { onSelectTab(CaptionsToolbarTab.EFFECTS) },
