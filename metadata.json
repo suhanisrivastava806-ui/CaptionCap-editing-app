@@ -1,0 +1,6 @@
+{
+  "name": "CaptionCut",
+  "description": "AI video and photo editing studio with auto subtitles generator, 1000+ caption styles, and 2000+ editing presets and tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
