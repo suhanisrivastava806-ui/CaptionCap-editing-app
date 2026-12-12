@@ -38,8 +38,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -74,6 +79,7 @@ import com.example.R
 import com.example.model.EditorPreset
 import com.example.model.SubtitleCue
 import com.example.model.SubtitleStyle
+import com.example.model.TextEffectPreset
 import com.example.ui.theme.StudioCrimson
 import com.example.ui.theme.StudioElectricBlue
 import com.example.ui.theme.StudioTextSecondary
@@ -98,6 +104,17 @@ fun VideoStagePreview(
     onPositionUpdate: (Long) -> Unit,
     onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier,
+    textEffect: TextEffectPreset? = null,
+    textOffsetX: Float = 0f,
+    textOffsetY: Float = 0f,
+    textScale: Float = 1f,
+    textRotationDeg: Float = 0f,
+    showTextHandles: Boolean = false,
+    stabilizeMode: Boolean = false,
+    onDragText: (Float, Float) -> Unit = { _, _ -> },
+    onScaleText: (Float) -> Unit = {},
+    onRotateText: (Float) -> Unit = {},
+    onResetTextTransform: () -> Unit = {},
     showPlayBadge: Boolean = true,
     allowFullscreen: Boolean = true
 ) {
@@ -114,6 +131,17 @@ fun VideoStagePreview(
         preset = preset,
         cues = cues,
         subtitleStyle = subtitleStyle,
+        textEffect = textEffect,
+        textOffsetX = textOffsetX,
+        textOffsetY = textOffsetY,
+        textScale = textScale,
+        textRotationDeg = textRotationDeg,
+        showTextHandles = showTextHandles,
+        stabilizeMode = stabilizeMode,
+        onDragText = onDragText,
+        onScaleText = onScaleText,
+        onRotateText = onRotateText,
+        onResetTextTransform = onResetTextTransform,
         showDualTranslation = showDualTranslation,
         onPositionUpdate = onPositionUpdate,
         onTogglePlay = onTogglePlay,
@@ -144,6 +172,17 @@ fun VideoStagePreview(
                     preset = preset,
                     cues = cues,
                     subtitleStyle = subtitleStyle,
+                    textEffect = textEffect,
+                    textOffsetX = textOffsetX,
+                    textOffsetY = textOffsetY,
+                    textScale = textScale,
+                    textRotationDeg = textRotationDeg,
+                    showTextHandles = false,
+                    stabilizeMode = stabilizeMode,
+                    onDragText = onDragText,
+                    onScaleText = onScaleText,
+                    onRotateText = onRotateText,
+                    onResetTextTransform = onResetTextTransform,
                     showDualTranslation = showDualTranslation,
                     onPositionUpdate = onPositionUpdate,
                     onTogglePlay = onTogglePlay,
@@ -179,6 +218,17 @@ private fun VideoStageFrame(
     preset: EditorPreset,
     cues: List<SubtitleCue>,
     subtitleStyle: SubtitleStyle?,
+    textEffect: TextEffectPreset?,
+    textOffsetX: Float,
+    textOffsetY: Float,
+    textScale: Float,
+    textRotationDeg: Float,
+    showTextHandles: Boolean,
+    stabilizeMode: Boolean,
+    onDragText: (Float, Float) -> Unit,
+    onScaleText: (Float) -> Unit,
+    onRotateText: (Float) -> Unit,
+    onResetTextTransform: () -> Unit,
     showDualTranslation: Boolean,
     onPositionUpdate: (Long) -> Unit,
     onTogglePlay: () -> Unit,
@@ -338,9 +388,10 @@ private fun VideoStageFrame(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val scaleVal = if (isPlaying) zoom else 1.03f
-                            scaleX = scaleVal
-                            scaleY = scaleVal
+                            val baseScale = if (isPlaying) zoom else 1.03f
+                            val stabScale = if (stabilizeMode) baseScale * 1.06f else baseScale
+                            scaleX = stabScale
+                            scaleY = stabScale
                         }
                 )
             }
@@ -348,7 +399,22 @@ private fun VideoStageFrame(
             // Live Animated VFX Overlays
             LiveVfxOverlayLayer(preset.vfxMode, preset.vignette)
 
-            // Live Subtitle Overlay scaled proportionally to boxWidthDp (fixes mid-word wrapping!)
+            if (stabilizeMode) {
+                Text(
+                    text = "STABILIZED",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioElectricBlue,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
+
+            // Live Draggable / Scalable / Rotatable Subtitle Overlay
             if (subtitleStyle != null) {
                 val align = when {
                     subtitleStyle.verticalBias < 0.35f -> Alignment.TopCenter
@@ -364,13 +430,94 @@ private fun VideoStageFrame(
                         ),
                     contentAlignment = align
                 ) {
-                    LiveSubtitleOverlay(
-                        cue = activeCue,
-                        currentPositionMs = currentPositionMs,
-                        style = subtitleStyle,
-                        previewWidthDp = boxWidthDp,
-                        showDualTranslation = showDualTranslation
-                    )
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(textOffsetX.roundToInt(), textOffsetY.roundToInt()) }
+                            .graphicsLayer {
+                                scaleX = textScale
+                                scaleY = textScale
+                                rotationZ = textRotationDeg
+                            }
+                            .pointerInput(showTextHandles) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    onDragText(dragAmount.x, dragAmount.y)
+                                }
+                            }
+                            .then(
+                                if (showTextHandles && activeCue != null) {
+                                    Modifier
+                                        .border(1.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(6.dp))
+                                        .padding(6.dp)
+                                } else Modifier
+                            )
+                    ) {
+                        LiveSubtitleOverlay(
+                            cue = activeCue,
+                            currentPositionMs = currentPositionMs,
+                            style = subtitleStyle,
+                            textEffect = textEffect,
+                            previewWidthDp = boxWidthDp,
+                            showDualTranslation = showDualTranslation
+                        )
+
+                        if (showTextHandles && activeCue != null) {
+                            // Top-Left Reset Handle [X]
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = (-10).dp, y = (-10).dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1F222A))
+                                    .border(1.dp, Color.White, CircleShape)
+                                    .clickable(onClick = onResetTextTransform),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Reset text box", tint = Color.White, modifier = Modifier.size(12.dp))
+                            }
+
+                            // Bottom-Right Rotate Handle [↻]
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .offset(x = 10.dp, y = 10.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1F222A))
+                                    .border(1.dp, Color.White, CircleShape)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, drag ->
+                                            change.consume()
+                                            onRotateText(drag.x * 0.45f)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = "Rotate text", tint = Color.White, modifier = Modifier.size(12.dp))
+                            }
+
+                            // Center-Right Resize Handle [↔]
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .offset(x = 11.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1F222A))
+                                    .border(1.dp, Color.White, CircleShape)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, drag ->
+                                            change.consume()
+                                            onScaleText(drag.x * 0.005f)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Outlined.OpenWith, contentDescription = "Scale text", tint = Color.White, modifier = Modifier.size(11.dp))
+                            }
+                        }
+                    }
                 }
             }
 
@@ -497,6 +644,78 @@ private fun LiveVfxOverlayLayer(vfxMode: String?, vignette: Float) {
                     .fillMaxSize()
                     .background(Color.White.copy(alpha = 0.03f))
             )
+        }
+        "NIGHT_RAYS" -> {
+            val infinite = rememberInfiniteTransition(label = "nightRays")
+            val phase by infinite.animateFloat(
+                initialValue = -0.3f,
+                targetValue = 1.3f,
+                animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
+                label = "raySweep"
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val beamX = size.width * phase
+                drawLine(
+                    brush = Brush.linearGradient(
+                        listOf(Color.Transparent, Color(0x8838BDF8), Color(0x88A855F7), Color.Transparent)
+                    ),
+                    start = Offset(beamX - size.width * 0.35f, 0f),
+                    end = Offset(beamX + size.width * 0.35f, size.height),
+                    strokeWidth = size.width * 0.22f
+                )
+                drawLine(
+                    brush = Brush.linearGradient(
+                        listOf(Color.Transparent, Color(0x55E879F9), Color.Transparent)
+                    ),
+                    start = Offset(size.width - beamX, 0f),
+                    end = Offset(beamX, size.height),
+                    strokeWidth = size.width * 0.10f
+                )
+            }
+        }
+        "INK_PARTICLES" -> {
+            val infinite = rememberInfiniteTransition(label = "inkParticles")
+            val drift by infinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+                label = "inkDrift"
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                for (i in 0..17) {
+                    val x = ((i * 73) % 100) / 100f * size.width
+                    val y = ((((i * 37) / 100f) + drift) % 1f) * size.height
+                    val r = (3f + (i % 5) * 2.2f)
+                    drawCircle(
+                        color = if (i % 2 == 0) Color(0x9938BDF8) else Color(0xBB090D16),
+                        radius = r,
+                        center = Offset(x, y)
+                    )
+                }
+            }
+        }
+        "GLITCH" -> {
+            val infinite = rememberInfiniteTransition(label = "glitchFx")
+            val slice by infinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                label = "glitchSlice"
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val y1 = (slice * 0.7f + 0.1f) * size.height
+                val y2 = ((slice * 1.3f) % 0.9f) * size.height
+                drawRect(
+                    color = Color(0x5522D3EE),
+                    topLeft = Offset(0f, y1),
+                    size = androidx.compose.ui.geometry.Size(size.width, 8f)
+                )
+                drawRect(
+                    color = Color(0x55F43F5E),
+                    topLeft = Offset(0f, y2),
+                    size = androidx.compose.ui.geometry.Size(size.width, 6f)
+                )
+            }
         }
     }
 }

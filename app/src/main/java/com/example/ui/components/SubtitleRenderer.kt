@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +46,8 @@ import com.example.model.SubtitleAnimation
 import com.example.model.SubtitleBackgroundMode
 import com.example.model.SubtitleCue
 import com.example.model.SubtitleStyle
+import com.example.model.TextEffectPreset
+import com.example.ui.theme.StudioCrimson
 import com.example.ui.theme.StudioElectricBlue
 import com.example.ui.theme.StudioTileBorder
 
@@ -277,16 +280,17 @@ fun LiveSubtitleOverlay(
     cue: SubtitleCue?,
     currentPositionMs: Long,
     style: SubtitleStyle,
+    textEffect: TextEffectPreset? = null,
     previewWidthDp: Float = 300f,
     showDualTranslation: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (cue == null) return
 
-    // Proportional scale factor ensures crisp multi-word lines inside compact 9:16 previews AND fullscreen
+    val activeEffect = textEffect?.takeIf { it.id != "fx_none" }
     val scale = (previewWidthDp / 300f).coerceIn(0.56f, 1.35f)
-    val scaledFontSp = (style.fontSizeSp * scale).coerceIn(11f, 34f).sp
-    val fontFamily = style.fontKey.fontFamily()
+    val scaledFontSp = (style.fontSizeSp * scale).coerceIn(11f, 38f).sp
+    val fontFamily = (activeEffect?.fontKey?.takeIf { style.fontKey == com.example.model.SubtitleFontKey.SANS_BOLD } ?: style.fontKey).fontFamily()
     val fontStyle = if (style.isItalic) FontStyle.Italic else FontStyle.Normal
 
     val horizontalAlign = when (style.alignment) {
@@ -313,7 +317,7 @@ fun LiveSubtitleOverlay(
         SubtitleBackgroundMode.OUTLINE_BOX -> Modifier
             .clip(RoundedCornerShape((style.cornerRadiusDp * scale).dp))
             .background(style.backgroundColor)
-            .border(1.5.dp, style.highlightColor, RoundedCornerShape((style.cornerRadiusDp * scale).dp))
+            .border(1.5.dp, activeEffect?.glowColor ?: style.highlightColor, RoundedCornerShape((style.cornerRadiusDp * scale).dp))
             .padding(horizontal = padH, vertical = padV)
 
         else -> Modifier.padding(horizontal = (6f * scale).dp, vertical = (3f * scale).dp)
@@ -352,25 +356,47 @@ fun LiveSubtitleOverlay(
                             style.animation == SubtitleAnimation.WORD_HIGHLIGHT_PILL
                         )
 
+                    val baseColor = activeEffect?.primaryColor ?: style.textColor
+                    val activeHighlight = activeEffect?.glowColor ?: style.highlightColor
                     val wordTextColor = when {
                         useWordPill -> style.highlightTextColor
-                        isSpokenNow -> style.highlightColor
-                        style.animation == SubtitleAnimation.KARAOKE_SWEEP && alreadySpoken -> style.highlightColor
-                        else -> style.textColor
+                        isSpokenNow -> activeHighlight
+                        style.animation == SubtitleAnimation.KARAOKE_SWEEP && alreadySpoken -> activeHighlight
+                        else -> baseColor
                     }
 
                     val displayWord = if (style.isUppercase) word.text.uppercase() else word.text
-                    val shadow = if (style.shadowRadius > 0f && !useWordPill) {
-                        Shadow(
+                    val shadow = when {
+                        useWordPill -> null
+                        activeEffect?.glowColor != null -> Shadow(
+                            color = activeEffect.glowColor.copy(alpha = 0.95f),
+                            offset = Offset(0f, 0f),
+                            blurRadius = 20f * scale
+                        )
+                        style.shadowRadius > 0f -> Shadow(
                             color = Color.Black.copy(alpha = 0.9f),
                             offset = Offset(1.5f, 2f),
                             blurRadius = style.shadowRadius * scale
                         )
-                    } else null
+                        else -> null
+                    }
 
-                    val textBrush = if (!useWordPill && !isSpokenNow && style.gradientEndColor != null) {
-                        Brush.linearGradient(listOf(style.textColor, style.gradientEndColor))
-                    } else null
+                    val gradientStops = when {
+                        useWordPill -> null
+                        activeEffect?.secondaryColor != null -> listOfNotNull(
+                            activeEffect.primaryColor,
+                            activeEffect.secondaryColor,
+                            activeEffect.tertiaryColor
+                        )
+                        !isSpokenNow && style.gradientEndColor != null -> listOf(style.textColor, style.gradientEndColor)
+                        else -> null
+                    }
+                    val textBrush = gradientStops?.let { Brush.linearGradient(it) }
+
+                    val use3d = (style.has3dExtrude || (activeEffect?.has3dExtrude == true)) && !useWordPill
+                    val useRgbGlitch = (activeEffect?.hasRgbGlitch == true) && !useWordPill
+                    val strokeW = maxOf(style.strokeWidth, activeEffect?.strokeWidth ?: 0f)
+                    val strokeCol = activeEffect?.strokeColor ?: style.strokeColor
 
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -386,32 +412,56 @@ fun LiveSubtitleOverlay(
                                     .padding(horizontal = (5f * scale).dp, vertical = (1f * scale).dp)
                             } else Modifier.padding(horizontal = 1.dp, vertical = 1.dp)
                         ) {
-                            if (style.has3dExtrude && !useWordPill) {
+                            if (useRgbGlitch) {
                                 Text(
                                     text = displayWord,
                                     fontFamily = fontFamily,
                                     fontStyle = fontStyle,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = scaledFontSp,
-                                    color = style.strokeColor,
+                                    color = Color(0xFF22D3EE).copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.offset(x = (-1.8f * scale).dp, y = (-0.8f * scale).dp)
+                                )
+                                Text(
+                                    text = displayWord,
+                                    fontFamily = fontFamily,
+                                    fontStyle = fontStyle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = scaledFontSp,
+                                    color = Color(0xFFF43F5E).copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.offset(x = (1.8f * scale).dp, y = (0.8f * scale).dp)
+                                )
+                            }
+                            if (use3d) {
+                                Text(
+                                    text = displayWord,
+                                    fontFamily = fontFamily,
+                                    fontStyle = fontStyle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = scaledFontSp,
+                                    color = strokeCol,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.offset(x = (2f * scale).dp, y = (2f * scale).dp)
                                 )
                             }
-                            if (style.strokeWidth > 1.5f && !useWordPill) {
+                            if (strokeW > 1.5f && !useWordPill) {
                                 Text(
                                     text = displayWord,
                                     fontFamily = fontFamily,
                                     fontStyle = fontStyle,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = scaledFontSp,
-                                    color = style.strokeColor,
+                                    color = strokeCol,
                                     maxLines = 1,
                                     softWrap = false,
                                     style = TextStyle(
                                         drawStyle = Stroke(
-                                            width = style.strokeWidth * scale,
+                                            width = strokeW * scale,
                                             join = StrokeJoin.Round
                                         )
                                     )
@@ -431,6 +481,16 @@ fun LiveSubtitleOverlay(
                                     TextStyle(color = wordTextColor, shadow = shadow)
                                 }
                             )
+
+                            if (isSpokenNow && activeEffect?.particleSymbol != null) {
+                                Text(
+                                    text = activeEffect.particleSymbol,
+                                    fontSize = (9f * scale).coerceAtLeast(7f).sp,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = (4f * scale).dp, y = (-4f * scale).dp)
+                                )
+                            }
                         }
 
                         if (isSpokenNow && style.animation == SubtitleAnimation.UNDERLINE_SWEEP) {
@@ -440,7 +500,7 @@ fun LiveSubtitleOverlay(
                                     .width((24f * scale).dp)
                                     .height((2.5f * scale).dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(style.highlightColor)
+                                    .background(activeHighlight)
                             )
                         }
                     }
@@ -461,5 +521,144 @@ fun LiveSubtitleOverlay(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
+    }
+}
+
+@Composable
+fun TextEffectPreviewTile(
+    effect: TextEffectPreset,
+    isSelected: Boolean,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("text_effect_${effect.id}"),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(effect.bgTint)
+                .border(
+                    width = if (isSelected) 2.dp else 1.dp,
+                    color = if (isSelected) StudioCrimson else Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(10.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (effect.glowColor != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.75f)
+                        .height(32.dp)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(effect.glowColor.copy(alpha = 0.35f), Color.Transparent)
+                            )
+                        )
+                )
+            }
+
+            val stops = listOfNotNull(effect.primaryColor, effect.secondaryColor, effect.tertiaryColor)
+            val brush = if (stops.size >= 2) Brush.linearGradient(stops) else null
+            val fontFamily = effect.fontKey.fontFamily()
+            val glowShadow = effect.glowColor?.let {
+                Shadow(color = it, offset = Offset(0f, 0f), blurRadius = 16f)
+            } ?: Shadow(color = Color.Black, offset = Offset(1f, 2f), blurRadius = 4f)
+
+            Box(contentAlignment = Alignment.Center) {
+                if (effect.hasRgbGlitch) {
+                    Text(
+                        text = effect.sampleText,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        color = Color(0xFF22D3EE).copy(alpha = 0.85f),
+                        modifier = Modifier.offset(x = (-1.6).dp, y = (-0.8).dp)
+                    )
+                    Text(
+                        text = effect.sampleText,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        color = Color(0xFFF43F5E).copy(alpha = 0.85f),
+                        modifier = Modifier.offset(x = 1.6.dp, y = 0.8.dp)
+                    )
+                }
+                if (effect.has3dExtrude) {
+                    Text(
+                        text = effect.sampleText,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        color = effect.strokeColor,
+                        modifier = Modifier.offset(x = 2.dp, y = 2.dp)
+                    )
+                }
+                if (effect.strokeWidth > 1.5f) {
+                    Text(
+                        text = effect.sampleText,
+                        fontFamily = fontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp,
+                        color = effect.strokeColor,
+                        style = TextStyle(
+                            drawStyle = Stroke(width = effect.strokeWidth, join = StrokeJoin.Round)
+                        )
+                    )
+                }
+                Text(
+                    text = effect.sampleText,
+                    fontFamily = fontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 20.sp,
+                    style = if (brush != null) {
+                        TextStyle(brush = brush, shadow = glowShadow)
+                    } else {
+                        TextStyle(color = effect.primaryColor, shadow = glowShadow)
+                    }
+                )
+            }
+
+            effect.particleSymbol?.let { sym ->
+                Text(
+                    text = sym,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(5.dp)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleFavorite)
+                    .padding(3.dp)
+            ) {
+                Text(
+                    text = if (isFavorite) "★" else "☆",
+                    fontSize = 11.sp,
+                    color = if (isFavorite) Color(0xFFFACC15) else Color.White.copy(alpha = 0.35f)
+                )
+            }
+        }
+        Text(
+            text = effect.name,
+            fontSize = 10.sp,
+            color = if (isSelected) Color.White else Color(0xFF9CA3AF),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+        )
     }
 }

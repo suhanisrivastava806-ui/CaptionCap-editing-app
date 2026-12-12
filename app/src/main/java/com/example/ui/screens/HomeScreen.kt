@@ -68,6 +68,7 @@ import com.example.model.FeatureCategory
 import com.example.model.HomeHeroTool
 import com.example.model.StudioDestination
 import com.example.model.StudioFeature
+import com.example.ui.components.KwaiWorkspaceSection
 import com.example.ui.components.SubtitleStylePreviewCard
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioCrimson
@@ -84,10 +85,13 @@ import com.example.ui.theme.StudioTextSecondary
 import com.example.ui.theme.StudioTileBorder
 import com.example.ui.theme.StudioTileDark
 import com.example.viewmodel.StudioUiState
+import com.example.viewmodel.StudioViewModel
 
 @Composable
 fun HomeScreen(
     uiState: StudioUiState,
+    viewModel: StudioViewModel,
+    onNavigate: (StudioDestination) -> Unit,
     onOpenHeroTool: (HomeHeroTool) -> Unit,
     onOpenAllFeatures: () -> Unit,
     onFeatureClick: (StudioFeature) -> Unit,
@@ -179,6 +183,15 @@ fun HomeScreen(
             }
         }
 
+        // KwaiCut / CapCut Pro Workspace (Screenshot 1: New editing, 10 quick tools, Trending, Local Drafts)
+        item {
+            KwaiWorkspaceSection(
+                uiState = uiState,
+                viewModel = viewModel,
+                onNavigate = onNavigate
+            )
+        }
+
         // IMG 1 Top Row: 2 Large Hero Cards ("AI Video Generator" + "AI Captions")
         item {
             val heroLeft = FeatureCatalog.heroPrimaryTools[0]
@@ -239,7 +252,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Trending Subtitle Styles (1,088+)",
+                    text = "Trending Subtitle Styles (${SubtitleStyleCatalog.allStyles.size}+)",
                     style = MaterialTheme.typography.titleMedium,
                     color = StudioTextPrimary
                 )

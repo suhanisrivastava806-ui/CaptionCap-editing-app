@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.FeatureCatalog
 import com.example.data.SubtitleStyleCatalog
+import com.example.data.TextEffectCatalog
 import com.example.media.LinkAndCaptionEngine
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -26,6 +27,13 @@ class StudioCatalogTest {
             "Expected at least 1000 subtitle styles, got ${SubtitleStyleCatalog.allStyles.size}",
             SubtitleStyleCatalog.allStyles.size >= 1000
         )
+    }
+
+    @Test
+    fun textEffectCatalogAndTrendingArePopulated() {
+        assertTrue(TextEffectCatalog.allEffects.size >= 40)
+        assertTrue(TextEffectCatalog.trendingCards.size >= 4)
+        assertTrue(TextEffectCatalog.materialPackItems.size >= 6)
     }
 
     @Test

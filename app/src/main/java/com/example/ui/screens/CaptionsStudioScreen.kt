@@ -81,14 +81,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.Save
 import com.example.data.SubtitleStyleCatalog
+import com.example.data.TextEffectCatalog
 import com.example.model.SubtitleAlignment
 import com.example.model.SubtitleAnimation
 import com.example.model.SubtitleBackgroundMode
 import com.example.model.SubtitleFontKey
 import com.example.model.SubtitleStyleCategory
+import com.example.model.TextEffectFilter
 import com.example.ui.components.CapCutTimelineScrubber
 import com.example.ui.components.SubtitleStylePreviewCard
+import com.example.ui.components.TextEffectPreviewTile
 import com.example.ui.components.VideoStagePreview
 import com.example.ui.theme.StudioBackground
 import com.example.ui.theme.StudioCrimson
@@ -117,6 +125,9 @@ fun CaptionsStudioScreen(
     var hintText by remember { mutableStateOf("") }
     var selectedLang by remember { mutableStateOf("English") }
     var micNotice by remember { mutableStateOf<String?>(null) }
+    var quickInputText by remember { mutableStateOf("") }
+    var showEffectSearch by remember { mutableStateOf(false) }
+    var effectsSubTab by remember { mutableStateOf(0) } // 0 = Flower Text FX, 1 = Animation & Container
 
     val videoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -362,29 +373,124 @@ fun CaptionsStudioScreen(
             }
         }
 
-        // Video Stage + Proportional Live Word-Synced Subtitle Overlay (IMG 3)
-        Box(
+        // Video Stage + Vertical 10-T Size Slider (Screenshot 2)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.45f)
-                .padding(horizontal = 12.dp)
+                .weight(0.42f)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            VideoStagePreview(
-                videoUri = uiState.selectedVideoUri,
-                isPlaying = uiState.isPlaying,
-                currentPositionMs = uiState.currentPositionMs,
-                durationMs = uiState.videoDurationMs,
-                trimStartRatio = uiState.trimStartRatio,
-                trimEndRatio = uiState.trimEndRatio,
-                playbackSpeed = uiState.playbackSpeed,
-                preset = uiState.videoPreset,
-                cues = uiState.subtitleCues,
-                subtitleStyle = uiState.selectedSubtitleStyle,
-                showDualTranslation = uiState.showDualTranslation,
-                onPositionUpdate = { viewModel.updatePlaybackPosition(it) },
-                onTogglePlay = { viewModel.togglePlayPause() },
-                modifier = Modifier.fillMaxSize()
-            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                VideoStagePreview(
+                    videoUri = uiState.selectedVideoUri,
+                    isPlaying = uiState.isPlaying,
+                    currentPositionMs = uiState.currentPositionMs,
+                    durationMs = uiState.videoDurationMs,
+                    trimStartRatio = uiState.trimStartRatio,
+                    trimEndRatio = uiState.trimEndRatio,
+                    playbackSpeed = uiState.playbackSpeed,
+                    preset = uiState.videoPreset,
+                    cues = uiState.subtitleCues,
+                    subtitleStyle = uiState.selectedSubtitleStyle,
+                    textEffect = uiState.selectedTextEffect,
+                    textOffsetX = uiState.textOffsetX,
+                    textOffsetY = uiState.textOffsetY,
+                    textScale = uiState.textScale,
+                    textRotationDeg = uiState.textRotationDeg,
+                    showTextHandles = uiState.showTextHandles,
+                    stabilizeMode = uiState.stabilizeMode,
+                    onDragText = { dx, dy -> viewModel.dragTextBox(dx, dy) },
+                    onScaleText = { d -> viewModel.scaleTextBox(d) },
+                    onRotateText = { d -> viewModel.rotateTextBox(d) },
+                    onResetTextTransform = { viewModel.resetTextTransform() },
+                    showDualTranslation = uiState.showDualTranslation,
+                    onPositionUpdate = { viewModel.updatePlaybackPosition(it) },
+                    onTogglePlay = { viewModel.togglePlayPause() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Right-Side Vertical Text Size Rail (Screenshot 2: "10" to "T")
+            Column(
+                modifier = Modifier
+                    .width(34.dp)
+                    .fillMaxHeight()
+                    .padding(start = 6.dp, top = 6.dp, bottom = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF14161D))
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${uiState.selectedSubtitleStyle.fontSizeSp}",
+                    fontSize = 10.sp,
+                    color = StudioTextSecondary,
+                    fontWeight = FontWeight.Bold
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "+",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                viewModel.updateCustomStyle {
+                                    it.copy(fontSizeSp = (it.fontSizeSp + 2).coerceAtMost(36))
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF2D313D)),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        val frac = ((uiState.selectedSubtitleStyle.fontSizeSp - 10f) / 26f).coerceIn(0.1f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(frac)
+                                .background(Color.White)
+                        )
+                    }
+                    Text(
+                        text = "-",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                viewModel.updateCustomStyle {
+                                    it.copy(fontSizeSp = (it.fontSizeSp - 2).coerceAtLeast(10))
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.OpenWith,
+                    contentDescription = "Toggle Drag Handles",
+                    tint = if (uiState.showTextHandles) StudioElectricBlue else StudioTextSecondary,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable { viewModel.toggleTextHandles() }
+                )
+            }
         }
 
         // Precision CapCut Timeline Scrubber with Cue Markers
@@ -399,6 +505,66 @@ fun CaptionsStudioScreen(
                 viewModel.updatePlaybackPosition(pos)
             }
         )
+
+        // Screenshot 2 Inline Text Input Bar ("Please input text" + checkmark + Save Draft)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = quickInputText,
+                onValueChange = { quickInputText = it },
+                placeholder = {
+                    Text(
+                        "Please input text",
+                        fontSize = 12.sp,
+                        color = StudioTextSecondary
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(10.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color(0xFF1A1C23),
+                    unfocusedContainerColor = Color(0xFF1A1C23),
+                    focusedBorderColor = StudioElectricBlue,
+                    unfocusedBorderColor = Color(0xFF282B36),
+                    focusedTextColor = StudioTextPrimary,
+                    unfocusedTextColor = StudioTextPrimary
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+                    .testTag("captions_quick_input")
+            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1F222C))
+                    .clickable {
+                        viewModel.applyQuickTextInput(quickInputText)
+                        quickInputText = ""
+                    }
+                    .testTag("captions_quick_apply_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Check, contentDescription = "Apply text", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1F222C))
+                    .clickable { viewModel.saveCurrentDraft(context) }
+                    .testTag("captions_save_draft_btn"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = "Save Draft", tint = StudioElectricBlue, modifier = Modifier.size(18.dp))
+            }
+        }
 
         // IMG 2 Bottom Sheet: Drag Handle + 7-Icon Toolbar + 1,183+ Styles Grid
         Surface(
@@ -780,52 +946,182 @@ fun CaptionsStudioScreen(
                     }
 
                     CaptionsToolbarTab.EFFECTS -> {
-                        LazyColumn(
-                            contentPadding = PaddingValues(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        val filteredEffects = remember(
+                            uiState.textEffectFilter,
+                            uiState.textEffectSearchQuery,
+                            uiState.recentTextEffectIds,
+                            uiState.favoriteTextEffectIds
                         ) {
-                            item {
-                                Text("Word Animation & Highlight Effect", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
+                            val q = uiState.textEffectSearchQuery.trim().lowercase()
+                            val base = when (uiState.textEffectFilter) {
+                                TextEffectFilter.NONE -> listOf(TextEffectCatalog.noneEffect) + TextEffectCatalog.allEffects
+                                TextEffectFilter.RECENT -> TextEffectCatalog.allEffects.filter { it.id in uiState.recentTextEffectIds }
+                                TextEffectFilter.FAVORITE -> TextEffectCatalog.allEffects.filter { it.id in uiState.favoriteTextEffectIds }
+                                TextEffectFilter.HOT -> TextEffectCatalog.allEffects.filter { it.categoryTag == TextEffectFilter.HOT }
+                                TextEffectFilter.DYNAMIC -> TextEffectCatalog.allEffects.filter { it.categoryTag == TextEffectFilter.DYNAMIC }
                             }
-                            items(SubtitleAnimation.entries) { anim ->
-                                val active = uiState.selectedSubtitleStyle.animation == anim
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { viewModel.setStyleAnimation(anim) },
-                                    color = if (active) StudioCrimson.copy(alpha = 0.25f) else StudioTileDark,
-                                    border = BorderStroke(1.dp, if (active) StudioCrimson else StudioTileBorder)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                            if (q.isEmpty()) base else TextEffectCatalog.allEffects.filter { it.name.lowercase().contains(q) }
+                        }
+
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Sub-tab switch: Text Effects (Screenshot 2) vs Word Animation
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("Effects (${TextEffectCatalog.allEffects.size})" to 0, "Animation & Box" to 1).forEach { (label, idx) ->
+                                    val active = effectsSubTab == idx
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) StudioCrimson else StudioTileDark)
+                                            .clickable { effectsSubTab = idx }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(anim.label, color = StudioTextPrimary, fontWeight = FontWeight.Medium)
-                                        if (active) Text("Active", color = StudioCrimson, fontSize = 12.sp)
+                                        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                                     }
                                 }
                             }
-                            item {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text("Background Container Mode", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
-                            }
-                            items(SubtitleBackgroundMode.entries) { mode ->
-                                val active = uiState.selectedSubtitleStyle.backgroundMode == mode
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { viewModel.updateCustomStyle { it.copy(backgroundMode = mode) } },
-                                    color = if (active) StudioPurple.copy(alpha = 0.28f) else StudioTileDark,
-                                    border = BorderStroke(1.dp, if (active) StudioPurple else StudioTileBorder)
+
+                            if (effectsSubTab == 0) {
+                                // Screenshot 2 Filter Row: Search | None | Recent | Favorite | Hot | Dynamic
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = mode.name.replace('_', ' '),
-                                        color = StudioTextPrimary,
-                                        modifier = Modifier.padding(12.dp),
-                                        fontSize = 13.sp
+                                    item {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(if (showEffectSearch) StudioElectricBlue.copy(alpha = 0.25f) else Color(0xFF1D1F27))
+                                                .clickable { showEffectSearch = !showEffectSearch }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Search, contentDescription = "Search effects", tint = Color.White, modifier = Modifier.size(14.dp))
+                                            Text("Search", fontSize = 11.sp, color = Color.White)
+                                        }
+                                    }
+                                    item {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Block,
+                                            contentDescription = "Clear text effect",
+                                            tint = if (uiState.selectedTextEffect.id == "fx_none") StudioCrimson else StudioTextSecondary,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clickable { viewModel.selectTextEffect(TextEffectCatalog.noneEffect) }
+                                        )
+                                    }
+                                    items(listOf(TextEffectFilter.RECENT, TextEffectFilter.FAVORITE, TextEffectFilter.HOT, TextEffectFilter.DYNAMIC)) { filter ->
+                                        val selected = uiState.textEffectFilter == filter
+                                        Text(
+                                            text = filter.label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) StudioCrimson else StudioTextSecondary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { viewModel.setTextEffectFilter(filter) }
+                                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                if (showEffectSearch) {
+                                    OutlinedTextField(
+                                        value = uiState.textEffectSearchQuery,
+                                        onValueChange = { viewModel.updateTextEffectSearch(it) },
+                                        placeholder = { Text("Search Golden, Flame, Glitch, Matrix...", fontSize = 12.sp, color = StudioTextSecondary) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = StudioTileDark,
+                                            unfocusedContainerColor = StudioTileDark,
+                                            focusedBorderColor = StudioElectricBlue,
+                                            unfocusedBorderColor = StudioTileBorder,
+                                            focusedTextColor = StudioTextPrimary,
+                                            unfocusedTextColor = StudioTextPrimary
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                                            .height(46.dp)
                                     )
+                                }
+
+                                // 4-Column Flower Text Effects Grid matching Screenshot 2
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(4),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize().testTag("text_effects_grid")
+                                ) {
+                                    items(filteredEffects, key = { it.id }) { effect ->
+                                        TextEffectPreviewTile(
+                                            effect = effect,
+                                            isSelected = uiState.selectedTextEffect.id == effect.id,
+                                            isFavorite = effect.id in uiState.favoriteTextEffectIds,
+                                            onClick = { viewModel.selectTextEffect(effect) },
+                                            onToggleFavorite = { viewModel.toggleFavoriteTextEffect(effect.id) }
+                                        )
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    item {
+                                        Text("Word Animation & Highlight Effect", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
+                                    }
+                                    items(SubtitleAnimation.entries) { anim ->
+                                        val active = uiState.selectedSubtitleStyle.animation == anim
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { viewModel.setStyleAnimation(anim) },
+                                            color = if (active) StudioCrimson.copy(alpha = 0.25f) else StudioTileDark,
+                                            border = BorderStroke(1.dp, if (active) StudioCrimson else StudioTileBorder)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(anim.label, color = StudioTextPrimary, fontWeight = FontWeight.Medium)
+                                                if (active) Text("Active", color = StudioCrimson, fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                    item {
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text("Background Container Mode", style = MaterialTheme.typography.titleMedium, color = StudioTextPrimary)
+                                    }
+                                    items(SubtitleBackgroundMode.entries) { mode ->
+                                        val active = uiState.selectedSubtitleStyle.backgroundMode == mode
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { viewModel.updateCustomStyle { it.copy(backgroundMode = mode) } },
+                                            color = if (active) StudioPurple.copy(alpha = 0.28f) else StudioTileDark,
+                                            border = BorderStroke(1.dp, if (active) StudioPurple else StudioTileBorder)
+                                        ) {
+                                            Text(
+                                                text = mode.name.replace('_', ' '),
+                                                color = StudioTextPrimary,
+                                                modifier = Modifier.padding(12.dp),
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

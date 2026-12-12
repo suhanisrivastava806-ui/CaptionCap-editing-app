@@ -189,6 +189,8 @@ fun CaptionCutApp(
                 composable(ROUTE_HOME) {
                     HomeScreen(
                         uiState = uiState,
+                        viewModel = studioViewModel,
+                        onNavigate = navigateToDestination,
                         onOpenHeroTool = { tool ->
                             tool.aiToolMode?.let { studioViewModel.setAiMode(it) }
                             navigateToDestination(tool.destination)

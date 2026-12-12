@@ -16,7 +16,9 @@ import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.DraftManager
 import com.example.data.SubtitleStyleCatalog
+import com.example.data.TextEffectCatalog
 import com.example.media.AnalyzedVideoMedia
 import com.example.media.GifEncoder
 import com.example.media.LinkAndCaptionEngine
@@ -25,8 +27,10 @@ import com.example.media.StudioProductionPlan
 import com.example.model.AiToolMode
 import com.example.model.EditorPreset
 import com.example.model.FeatureCategory
+import com.example.model.LocalDraft
 import com.example.model.StudioDestination
 import com.example.model.StudioFeature
+import com.example.model.StudioMaterialItem
 import com.example.model.SubtitleAlignment
 import com.example.model.SubtitleAnimation
 import com.example.model.SubtitleCue
@@ -34,6 +38,9 @@ import com.example.model.SubtitleFontKey
 import com.example.model.SubtitleStyle
 import com.example.model.SubtitleStyleCategory
 import com.example.model.SubtitleWord
+import com.example.model.TextEffectFilter
+import com.example.model.TextEffectPreset
+import com.example.model.TrendingEffectCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -78,13 +85,27 @@ data class StudioUiState(
     val videoPreset: EditorPreset = EditorPreset(),
     val activeVideoFeatureName: String? = null,
 
-    // Subtitles & 1,180+ Styles
+    // Subtitles, 1,180+ Styles & Flower Text Effects (Screenshot 2)
     val subtitleCues: List<SubtitleCue> = SubtitleStyleCatalog.defaultDemoCues,
     val selectedSubtitleStyle: SubtitleStyle = SubtitleStyleCatalog.featuredStyles[6],
     val styleSearchQuery: String = "",
     val selectedStyleCategory: SubtitleStyleCategory = SubtitleStyleCategory.ALL,
     val captionsToolbarTab: CaptionsToolbarTab = CaptionsToolbarTab.STYLES,
     val showDualTranslation: Boolean = true,
+    val selectedTextEffect: TextEffectPreset = TextEffectCatalog.noneEffect,
+    val textEffectFilter: TextEffectFilter = TextEffectFilter.HOT,
+    val textEffectSearchQuery: String = "",
+    val recentTextEffectIds: List<String> = listOf("fx_golden_flash", "fx_fault_glare", "fx_heart_bubbles"),
+    val favoriteTextEffectIds: Set<String> = setOf("fx_3d_golden", "fx_pink_butterfly", "fx_blue_flame"),
+    val textOffsetX: Float = 0f,
+    val textOffsetY: Float = 0f,
+    val textScale: Float = 1f,
+    val textRotationDeg: Float = 0f,
+    val showTextHandles: Boolean = true,
+    val stabilizeMode: Boolean = false,
+
+    // Local Drafts & Recycle Bin (Screenshot 1)
+    val localDrafts: List<LocalDraft> = emptyList(),
 
     // Image Editor
     val selectedImageUri: Uri? = null,
@@ -679,6 +700,203 @@ class StudioViewModel : ViewModel() {
             }
         }
         return feature.destination
+    }
+
+    // KwaiCut Text Effects, Interactive Text Handles & Studio Tools
+    fun selectTextEffect(effect: TextEffectPreset) {
+        _uiState.update { state ->
+            val updatedRecent = if (effect.id != "fx_none") {
+                (listOf(effect.id) + state.recentTextEffectIds.filterNot { it == effect.id }).take(12)
+            } else state.recentTextEffectIds
+            state.copy(
+                selectedTextEffect = effect,
+                recentTextEffectIds = updatedRecent,
+                statusBanner = if (effect.id == "fx_none") "Cleared text effect" else "Applied text effect: ${effect.name}"
+            )
+        }
+    }
+
+    fun toggleFavoriteTextEffect(effectId: String) {
+        _uiState.update { state ->
+            val next = if (effectId in state.favoriteTextEffectIds) {
+                state.favoriteTextEffectIds - effectId
+            } else {
+                state.favoriteTextEffectIds + effectId
+            }
+            state.copy(favoriteTextEffectIds = next)
+        }
+    }
+
+    fun setTextEffectFilter(filter: TextEffectFilter) {
+        _uiState.update { it.copy(textEffectFilter = filter) }
+    }
+
+    fun updateTextEffectSearch(query: String) {
+        _uiState.update { it.copy(textEffectSearchQuery = query) }
+    }
+
+    fun dragTextBox(dx: Float, dy: Float) {
+        _uiState.update {
+            it.copy(
+                textOffsetX = (it.textOffsetX + dx).coerceIn(-180f, 180f),
+                textOffsetY = (it.textOffsetY + dy).coerceIn(-240f, 240f)
+            )
+        }
+    }
+
+    fun scaleTextBox(delta: Float) {
+        _uiState.update { it.copy(textScale = (it.textScale + delta).coerceIn(0.6f, 2.0f)) }
+    }
+
+    fun rotateTextBox(deltaDeg: Float) {
+        _uiState.update { it.copy(textRotationDeg = ((it.textRotationDeg + deltaDeg) % 360f)) }
+    }
+
+    fun resetTextTransform() {
+        _uiState.update {
+            it.copy(textOffsetX = 0f, textOffsetY = 0f, textScale = 1f, textRotationDeg = 0f)
+        }
+    }
+
+    fun toggleTextHandles() {
+        _uiState.update { it.copy(showTextHandles = !it.showTextHandles) }
+    }
+
+    fun applyQuickTextInput(rawText: String) {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return
+        val s = _uiState.value
+        val activeCue = s.subtitleCues.firstOrNull { s.currentPositionMs in it.startMs..it.endMs }
+            ?: s.subtitleCues.lastOrNull { s.currentPositionMs >= it.startMs }
+        if (activeCue != null) {
+            updateCueText(activeCue.id, clean)
+            _uiState.update { it.copy(statusBanner = "Updated caption at ${s.currentPositionMs / 1000.0}s") }
+        } else {
+            addSubtitleCueAtPlayhead(clean)
+        }
+    }
+
+    fun toggleStabilizeMode() {
+        _uiState.update {
+            val next = !it.stabilizeMode
+            it.copy(
+                stabilizeMode = next,
+                statusBanner = if (next) "Video Stabilizer & Horizon Crop enabled" else "Video Stabilizer turned off"
+            )
+        }
+    }
+
+    fun applyBeautyRetouch() {
+        _uiState.update {
+            val beauty = EditorPreset(brightness = 0.06f, contrast = 1.06f, saturation = 1.12f, warmth = 0.14f, vignette = 0.12f)
+            it.copy(
+                imagePreset = beauty,
+                videoPreset = it.videoPreset.copy(brightness = 0.05f, contrast = 1.05f, saturation = 1.1f, warmth = 0.12f),
+                activeVideoFeatureName = "Beauty Glow Retouch",
+                statusBanner = "Applied Beauty Soft Skin Glow"
+            )
+        }
+    }
+
+    fun applyDenoisePreset() {
+        _uiState.update {
+            it.copy(
+                videoPreset = it.videoPreset.copy(audioPresetName = "AI Voice Denoise Pro"),
+                activeVideoFeatureName = "Voice Denoise Clean",
+                statusBanner = "Enabled Audio Voice Denoise & Gate"
+            )
+        }
+    }
+
+    fun applyTrendingEffect(card: TrendingEffectCard) {
+        _uiState.update { state ->
+            val style = SubtitleStyleCatalog.allStyles.getOrNull(card.subtitleStyleIndex) ?: state.selectedSubtitleStyle
+            state.copy(
+                videoPreset = state.videoPreset.copy(vfxMode = card.vfxMode, transitionName = card.transitionName),
+                selectedSubtitleStyle = style,
+                activeVideoFeatureName = "${card.tag}: ${card.title}",
+                statusBanner = "Applied Trending ${card.title}!"
+            )
+        }
+    }
+
+    fun applyMaterialItem(item: StudioMaterialItem) {
+        _uiState.update { it.copy(videoPreset = it.videoPreset.copy(vfxMode = item.vfxMode ?: it.videoPreset.vfxMode)) }
+        addSubtitleCueAtPlayhead(item.cueLine)
+        _uiState.update { it.copy(statusBanner = "Inserted material: ${item.title}") }
+    }
+
+    // Local Drafts & Recycle Bin
+    fun loadSavedDrafts(context: Context) {
+        val list = DraftManager.loadDrafts(context)
+        _uiState.update { it.copy(localDrafts = list) }
+    }
+
+    fun saveCurrentDraft(context: Context, customTitle: String? = null) {
+        val s = _uiState.value
+        val draft = LocalDraft(
+            id = "draft_${System.currentTimeMillis()}",
+            title = customTitle?.takeIf { it.isNotBlank() }
+                ?: s.activeVideoFeatureName
+                ?: s.subtitleCues.firstOrNull()?.fullText?.take(24)
+                ?: "Studio Edit #${s.localDrafts.size + 1}",
+            durationMs = s.videoDurationMs,
+            cueCount = s.subtitleCues.size,
+            styleId = s.selectedSubtitleStyle.id,
+            effectId = s.selectedTextEffect.id,
+            videoUriString = s.selectedVideoUri?.toString(),
+            vfxMode = s.videoPreset.vfxMode,
+            updatedAtMs = System.currentTimeMillis(),
+            isTrashed = false
+        )
+        val next = (listOf(draft) + s.localDrafts).take(40)
+        DraftManager.saveDrafts(context, next)
+        _uiState.update { it.copy(localDrafts = next, statusBanner = "Saved to Local Drafts!") }
+    }
+
+    fun openLocalDraft(context: Context, draft: LocalDraft) {
+        val style = SubtitleStyleCatalog.allStyles.firstOrNull { it.id == draft.styleId }
+        val fx = TextEffectCatalog.allEffects.firstOrNull { it.id == draft.effectId } ?: TextEffectCatalog.noneEffect
+        _uiState.update { state ->
+            state.copy(
+                selectedSubtitleStyle = style ?: state.selectedSubtitleStyle,
+                selectedTextEffect = fx,
+                videoPreset = state.videoPreset.copy(vfxMode = draft.vfxMode),
+                activeVideoFeatureName = draft.title,
+                statusBanner = "Opened draft: ${draft.title}"
+            )
+        }
+        draft.videoUriString?.let { uriStr ->
+            try {
+                onVideoSelected(context, Uri.parse(uriStr))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun moveDraftToRecycleBin(context: Context, draftId: String) {
+        val next = _uiState.value.localDrafts.map { if (it.id == draftId) it.copy(isTrashed = true) else it }
+        DraftManager.saveDrafts(context, next)
+        _uiState.update { it.copy(localDrafts = next, statusBanner = "Moved draft to Recycle Bin") }
+    }
+
+    fun batchMoveDraftsToRecycleBin(context: Context, ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val next = _uiState.value.localDrafts.map { if (it.id in ids) it.copy(isTrashed = true) else it }
+        DraftManager.saveDrafts(context, next)
+        _uiState.update { it.copy(localDrafts = next, statusBanner = "Moved ${ids.size} drafts to Recycle Bin") }
+    }
+
+    fun restoreDraftFromRecycleBin(context: Context, draftId: String) {
+        val next = _uiState.value.localDrafts.map { if (it.id == draftId) it.copy(isTrashed = false) else it }
+        DraftManager.saveDrafts(context, next)
+        _uiState.update { it.copy(localDrafts = next, statusBanner = "Restored draft") }
+    }
+
+    fun deleteDraftPermanently(context: Context, draftId: String) {
+        val next = _uiState.value.localDrafts.filterNot { it.id == draftId }
+        DraftManager.saveDrafts(context, next)
+        _uiState.update { it.copy(localDrafts = next, statusBanner = "Deleted permanently") }
     }
 
     fun buildSrtContent(): String {

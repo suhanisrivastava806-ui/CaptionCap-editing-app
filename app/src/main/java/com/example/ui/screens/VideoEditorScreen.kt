@@ -99,6 +99,9 @@ fun VideoEditorScreen(
     val vfxOptions = remember {
         listOf(
             "None" to null,
+            "Night Rays" to "NIGHT_RAYS",
+            "Ink Particles" to "INK_PARTICLES",
+            "Cyber Glitch" to "GLITCH",
             "VHS Retro" to "VHS",
             "Cyber Neon" to "NEON",
             "Light Leak" to "LIGHT_LEAK",
@@ -192,6 +195,12 @@ fun VideoEditorScreen(
                 preset = uiState.videoPreset,
                 cues = uiState.subtitleCues,
                 subtitleStyle = if (showCaptionsOverlay) uiState.selectedSubtitleStyle else null,
+                textEffect = uiState.selectedTextEffect,
+                textOffsetX = uiState.textOffsetX,
+                textOffsetY = uiState.textOffsetY,
+                textScale = uiState.textScale,
+                textRotationDeg = uiState.textRotationDeg,
+                stabilizeMode = uiState.stabilizeMode,
                 showDualTranslation = uiState.showDualTranslation,
                 onPositionUpdate = { viewModel.updatePlaybackPosition(it) },
                 onTogglePlay = { viewModel.togglePlayPause() },
